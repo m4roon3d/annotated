@@ -302,7 +302,7 @@ dialog::backdrop { background: rgba(15, 20, 28, 0.5); }
 label.f { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; }
 label.f small { font-weight: 400; color: var(--muted); }
 .dlg-stack { display: flex; flex-direction: column; gap: 14px; }
-.dlg-stack[hidden], label.f[hidden], .chip[hidden], .note-form [hidden], #chapters-h[hidden], #chapters-list[hidden] { display: none !important; }
+.dlg-stack[hidden] { display: none; }
 .tline span { white-space: pre-wrap; }
 .dlg-foot { display: flex; justify-content: flex-end; gap: 8px; align-items: center; }
 .status { font-size: 14px; color: var(--muted); display: flex; align-items: center; gap: 8px; min-height: 20px; }
@@ -605,7 +605,6 @@ dialog[open]::backdrop { animation: fadeIn 0.2s ease-out; }
         <button type="button" class="chip" data-action="a-mode" data-mode="youtube">YouTube</button>
         <button type="button" class="chip" data-action="a-mode" data-mode="text">Paste text</button>
         <button type="button" class="chip" data-action="a-mode" data-mode="file">Upload a file</button>
-        <button type="button" class="chip" data-action="a-mode" data-mode="web" id="a-chip-web" hidden>Web link</button>
       </div>
       <div class="dlg-stack" id="a-yt">
         <label class="f">YouTube link
@@ -625,21 +624,16 @@ dialog[open]::backdrop { animation: fadeIn 0.2s ease-out; }
           <textarea class="input" id="a-t-body" rows="8"></textarea>
         </label>
       </div>
-      <div class="dlg-stack" id="a-web" hidden>
-        <label class="f">Web page link <small>Articles and docs pages work best. Pages that need a login, or are built entirely with JavaScript, can't be read.</small>
-          <input class="input" id="a-w-url" type="url" placeholder="https://…" autocomplete="off" />
-        </label>
-      </div>
       <div class="dlg-stack" id="a-filebox" hidden>
         <label class="f">File <small>PDF, .txt, .md, .html or .csv, up to 30 MB. Scanned PDFs are read by Gemini and need a key.</small>
           <input type="file" id="a-doc" accept=".pdf,.txt,.md,.markdown,.html,.htm,.csv" style="font-size:13px;font-weight:400" />
         </label>
       </div>
       <div class="dlg-stack" id="a-meta" hidden>
-        <label class="f">Title <small>Optional. Taken from the source if left empty.</small>
+        <label class="f">Title <small>Optional. Taken from the file or the first line if empty.</small>
           <input class="input" id="a-t-title" autocomplete="off" />
         </label>
-        <label class="f" id="a-link-row">Original link <small>Optional. Adds an "Open original" button and gives the web check an address.</small>
+        <label class="f">Original link <small>Optional. Adds an "Open original" button and gives the web check an address.</small>
           <input class="input" id="a-t-link" type="url" placeholder="https://…" autocomplete="off" />
         </label>
         <label class="f">Date <small>Optional. When it was published or written. The web check uses it to find what has changed since.</small>
@@ -861,7 +855,7 @@ const CONTENT_TYPES = ['Tutorial', 'Talk', 'Podcast', 'Interview', 'Explainer', 
 const SOURCE_KINDS = {
   youtube: { label: 'YouTube', noun: 'video', open: 'Open on YouTube', icon: 'video' },
   text: { label: 'Pasted text', noun: 'text', open: '', icon: 'clipboard' },
-  file: { label: 'Document', noun: 'document', open: '', icon: 'file-text' },
+  pdf: { label: 'Document', noun: 'document', open: '', icon: 'file-text' },
   web: { label: 'Web page', noun: 'article', open: 'Open original', icon: 'globe' },
   audio: { label: 'Recording', noun: 'recording', open: 'Open original', icon: 'mic' },
 };
@@ -1840,7 +1834,6 @@ function applyKindUI(v) {
   $('t-search').placeholder = yt ? 'Find in transcript' : 'Find in the text';
   $('ask-h').textContent = `Ask about this ${nounOf(v)}`;
   $('ask-chip-video').textContent = `This ${nounOf(v)}`;
-  ['note-time', 'note-time-hint', 'chapters-h', 'chapters-list'].forEach((id) => { $(id).hidden = !yt; }); // no timeline for articles and documents
   $('note-hint-line').textContent = yt ? 'Pause the video and write. Each note keeps the moment it belongs to.' : 'Write what you want to remember. Notes are kept with this ' + nounOf(v) + '.';
 }
 function updateTabCounts() {
@@ -2372,7 +2365,7 @@ async function analyzeUpload(setStatus) {
   if (state.srcMode === 'text') {
     text = $('a-t-body').value;
     if (text.trim().length < 80) throw new Error('Paste at least a few sentences to work from.');
-    if (reuse && (reuse.kind === 'file' || reuse.kind === 'web')) kind = reuse.kind;
+    if (reuse && reuse.kind === 'file') kind = 'file';
   } else {
     const f = $('a-doc').files[0];
     if (!f) throw new Error('Choose a file first.');
@@ -2408,42 +2401,15 @@ async function analyzeUpload(setStatus) {
 function setAnalyzeMode(mode) {
   state.srcMode = mode;
   document.querySelectorAll('#a-modes .chip').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
-  $('a-yt').hidden = mode !== 'youtube'; $('a-text').hidden = mode !== 'text'; $('a-filebox').hidden = mode !== 'file'; $('a-web').hidden = mode !== 'web'; $('a-meta').hidden = mode === 'youtube';
-  $('a-link-row').hidden = mode === 'web';
-  $('a-url').required = mode === 'youtube'; $('a-w-url').required = mode === 'web';
-}
-// The Web link option only shows once a page reader is set up.
-function updateReaderUI() { const el = $('a-chip-web'); if (el) el.hidden = !state.readerUrl; }
-async function fetchPage(link) {
-  if (!state.readerUrl) throw new Error('Add the page reader address in settings first.');
-  let res;
-  try { res = await fetch(`${state.readerUrl.replace(/\/+$/, '')}/fetch?url=${encodeURIComponent(link)}`, { headers: state.readerToken ? { 'x-annotated-token': state.readerToken } : {} }); }
-  catch { throw new Error("Couldn't reach the page reader. Check its address in settings and your connection."); }
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `The page reader returned an error (${res.status}).`);
-  return data;
-}
-// A web page, fetched and cleaned by the page reader, then analyzed like any other source.
-async function analyzeWeb(setStatus) {
-  const reuse = state.reuseSource;
-  const link = safeUrl($('a-w-url').value.trim());
-  if (!link) throw new Error('Paste a web page link that starts with http or https.');
-  if (extractYoutubeId(link) && /youtu/i.test(link)) throw new Error('That is a YouTube link. Use the YouTube option.');
-  setStatus('Reading the page…');
-  const page = await fetchPage(link);
-  const lines = parsePlainText(page.text);
-  const notes = page.truncated ? ['The page was very long, so only the first part was read.'] : [];
-  const title = $('a-t-title').value.trim() || page.title || deriveTitle(page.text, '') || hostOf(page.url);
-  const id = reuse?.id || 's-' + hash(urlKey(page.url));
-  const channel = [page.author, page.site || hostOf(page.url)].filter(Boolean).join(', ');
-  return analyzeSource({ kind: 'web', id, url: page.url, title, channel, sourceDate: $('a-t-date').value || page.date || '', lines, notes }, setStatus);
+  $('a-yt').hidden = mode !== 'youtube'; $('a-text').hidden = mode !== 'text'; $('a-filebox').hidden = mode !== 'file'; $('a-meta').hidden = mode === 'youtube';
+  $('a-url').required = mode === 'youtube';
 }
 
 /* ============================== Analyze flow ============================== */
 let pendingAutoRun = false;
 function openAnalyze(url = '', reuse = null, handoff = null) {
   state.reuseSource = null; setAnalyzeMode('youtube');
-  ['a-t-body', 'a-t-title', 'a-t-link', 'a-t-date', 'a-w-url'].forEach((id) => { $(id).value = ''; });
+  ['a-t-body', 'a-t-title', 'a-t-link', 'a-t-date'].forEach((id) => { $(id).value = ''; });
   $('a-doc').value = '';
   $('a-url').value = url; $('a-status').textContent = ''; $('a-status').className = 'status';
   state.pendingKnown = handoff || (reuse ? { id: reuse.id, title: reuse.title, channel: reuse.channel, lengthSeconds: reuse.durationSeconds, isShort: reuse.isShort } : null);
@@ -2459,7 +2425,6 @@ function openAnalyze(url = '', reuse = null, handoff = null) {
 function reanalyzeStored(v) {
   openAnalyze();
   state.reuseSource = v;
-  if (v.kind === 'web' && v.url && state.readerUrl) { setAnalyzeMode('web'); $('a-w-url').value = v.url; $('a-status').textContent = 'The page will be fetched again, so changes since last time are picked up.'; return; }
   setAnalyzeMode('text');
   $('a-t-title').value = v.title; $('a-t-link').value = v.url || ''; $('a-t-date').value = /^\d{4}-\d{2}-\d{2}$/.test(v.sourceDate) ? v.sourceDate : '';
   if (v.transcript.length) $('a-t-body').value = v.transcript.map(lineText).join('\n\n');
@@ -2473,18 +2438,10 @@ async function submitAnalyze() {
   try {
     let v;
     if (state.srcMode === 'youtube' || !state.srcMode) {
-      const raw = $('a-url').value.trim();
-      if (raw && !extractYoutubeId(raw) && /^https?:\/\//i.test(raw)) {
-        if (!state.readerUrl) throw new Error("That isn't a YouTube link. To read a web page, add the page reader in settings, or paste its text.");
-        setAnalyzeMode('web'); $('a-w-url').value = raw;
-        status.className = 'status'; status.textContent = "That isn't a YouTube link, so it's set up as a web page. Press Analyze to read it.";
-        return;
-      }
       const urlId = extractYoutubeId($('a-url').value);
       const known = state.pendingKnown && extractYoutubeId(state.pendingKnown.id) === urlId ? state.pendingKnown : null;
       v = await analyzeVideo({ url: $('a-url').value, description: $('a-desc').value.trim(), transcriptRaw: $('a-transcript').value.trim(), known }, setStatus);
-    } else if (state.srcMode === 'web') v = await analyzeWeb(setStatus);
-    else v = await analyzeUpload(setStatus);
+    } else v = await analyzeUpload(setStatus);
     addToLibrary(v);
     $('dlg-analyze').close();
     state.tab = 'understand'; openVideo(v.id); updateDueBadge();
