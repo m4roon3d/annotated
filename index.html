@@ -302,7 +302,7 @@ dialog::backdrop { background: rgba(15, 20, 28, 0.5); }
 label.f { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; }
 label.f small { font-weight: 400; color: var(--muted); }
 .dlg-stack { display: flex; flex-direction: column; gap: 14px; }
-.dlg-stack[hidden], label.f[hidden], .chip[hidden], .note-form [hidden], #chapters-h[hidden], #chapters-list[hidden] { display: none !important; }
+.dlg-stack[hidden] { display: none; }
 .tline span { white-space: pre-wrap; }
 .dlg-foot { display: flex; justify-content: flex-end; gap: 8px; align-items: center; }
 .status { font-size: 14px; color: var(--muted); display: flex; align-items: center; gap: 8px; min-height: 20px; }
@@ -605,7 +605,6 @@ dialog[open]::backdrop { animation: fadeIn 0.2s ease-out; }
         <button type="button" class="chip" data-action="a-mode" data-mode="youtube">YouTube</button>
         <button type="button" class="chip" data-action="a-mode" data-mode="text">Paste text</button>
         <button type="button" class="chip" data-action="a-mode" data-mode="file">Upload a file</button>
-        <button type="button" class="chip" data-action="a-mode" data-mode="web" id="a-chip-web" hidden>Web link</button>
       </div>
       <div class="dlg-stack" id="a-yt">
         <label class="f">YouTube link
@@ -625,22 +624,16 @@ dialog[open]::backdrop { animation: fadeIn 0.2s ease-out; }
           <textarea class="input" id="a-t-body" rows="8"></textarea>
         </label>
       </div>
-      <div class="dlg-stack" id="a-web" hidden>
-        <label class="f">Web page link <small>Articles and docs pages work best. Pages that need a login, or are built entirely with JavaScript, can't be read.</small>
-          <input class="input" id="a-w-url" type="url" placeholder="https://…" autocomplete="off" />
-        </label>
-      </div>
-      <p class="sec-note" id="a-rec" hidden style="margin:0"></p>
       <div class="dlg-stack" id="a-filebox" hidden>
-        <label class="f">File <small>PDF, .txt, .md, .html or .csv, or audio (.mp3, .m4a, .wav, .ogg, .flac, .webm). Up to 30 MB, and audio up to 14 MB. Scans and audio are read by Gemini and need a key.</small>
-          <input type="file" id="a-doc" accept=".pdf,.txt,.md,.markdown,.html,.htm,.csv,.mp3,.m4a,.wav,.aac,.ogg,.opus,.flac,.webm" style="font-size:13px;font-weight:400" />
+        <label class="f">File <small>PDF, .txt, .md, .html or .csv, up to 30 MB. Scanned PDFs are read by Gemini and need a key.</small>
+          <input type="file" id="a-doc" accept=".pdf,.txt,.md,.markdown,.html,.htm,.csv" style="font-size:13px;font-weight:400" />
         </label>
       </div>
       <div class="dlg-stack" id="a-meta" hidden>
-        <label class="f">Title <small>Optional. Taken from the source if left empty.</small>
+        <label class="f">Title <small>Optional. Taken from the file or the first line if empty.</small>
           <input class="input" id="a-t-title" autocomplete="off" />
         </label>
-        <label class="f" id="a-link-row">Original link <small>Optional. Adds an "Open original" button and gives the web check an address.</small>
+        <label class="f">Original link <small>Optional. Adds an "Open original" button and gives the web check an address.</small>
           <input class="input" id="a-t-link" type="url" placeholder="https://…" autocomplete="off" />
         </label>
         <label class="f">Date <small>Optional. When it was published or written. The web check uses it to find what has changed since.</small>
@@ -862,14 +855,13 @@ const CONTENT_TYPES = ['Tutorial', 'Talk', 'Podcast', 'Interview', 'Explainer', 
 const SOURCE_KINDS = {
   youtube: { label: 'YouTube', noun: 'video', open: 'Open on YouTube', icon: 'video' },
   text: { label: 'Pasted text', noun: 'text', open: '', icon: 'clipboard' },
-  file: { label: 'Document', noun: 'document', open: '', icon: 'file-text' },
+  pdf: { label: 'Document', noun: 'document', open: '', icon: 'file-text' },
   web: { label: 'Web page', noun: 'article', open: 'Open original', icon: 'globe' },
   audio: { label: 'Recording', noun: 'recording', open: 'Open original', icon: 'mic' },
 };
 const kindOf = (v) => (SOURCE_KINDS[v?.kind] ? v.kind : 'youtube');
 const isYT = (v) => kindOf(v) === 'youtube';
 const nounOf = (v) => SOURCE_KINDS[kindOf(v)].noun;
-const hasTime = (v) => isYT(v) || kindOf(v) === 'audio'; // sources whose text carries timestamps
 const aNoun = (n) => (/^[aeiou]/.test(n) ? 'an ' : 'a ') + n;
 const lineText = (t) => (t.timestamp ? `[${t.timestamp}] ${t.text}` : t.text);
 const audienceFor = (v) => `someone learning from this ${(v.contentType || nounOf(v)).toLowerCase()}`;
@@ -1174,7 +1166,7 @@ const EXTRACT_SCHEMA = `{
 
 async function extractPass(src, transcriptText) {
   const { kind, id, url, title, channel, description, isShort, duration } = src;
-  const yt = kind === 'youtube', timed = yt || kind === 'audio';
+  const yt = kind === 'youtube';
   const noun = SOURCE_KINDS[kind].noun;
   const existingCollections = collectionNames();
   const sizes = isShort
@@ -1186,7 +1178,7 @@ Video: ${url}${title ? `\nTitle: ${title}` : ''}${channel ? `\nChannel: ${channe
     : `You are building a study guide from ${aNoun(noun)} for a curious, busy learner.
 Title: ${title}${channel && channel !== SOURCE_KINDS[kind].label ? `\nSource: ${channel}` : ''}${url ? `\nAddress: ${url}` : ''}${src.sourceDate ? `\nPublished or written: ${src.sourceDate}` : ''}`;
   const prompt = `${head}
-${description ? `\n${yt ? "Creator's description" : 'Notes from the learner'}:\n${description.slice(0, 12000)}\n` : ''}${transcriptText ? (timed ? `\nTranscript (timestamps in brackets):\n${transcriptText}\n` : `\nSource text:\n${transcriptText}\n`) : ''}
+${description ? `\n${yt ? "Creator's description" : 'Notes from the learner'}:\n${description.slice(0, 12000)}\n` : ''}${transcriptText ? (yt ? `\nTranscript (timestamps in brackets):\n${transcriptText}\n` : `\nSource text:\n${transcriptText}\n`) : ''}
 First decide what kind of ${noun} this is and set "contentType". Then shape everything for that kind:
 - Tutorial: concrete steps, exact commands, code and config, and gotchas.
 - Podcast or Interview: the main arguments and who made them (name the speaker), where they disagree, and every book, person, tool or company mentioned (add it to "links" when a URL is findable).
@@ -1197,7 +1189,7 @@ First decide what kind of ${noun} this is and set "contentType". Then shape ever
 - Notes: what the author wants to remember or do.
 Rules:
 - Only include what the ${noun} actually says or shows. Do not add outside knowledge here.
-${timed ? `- Timestamps are MM:SS or H:MM:SS and point to where the idea appears.${yt ? '' : ' Return an empty "chapters" array.'}` : '- This source has no timestamps: leave every "timestamp" empty and return an empty "chapters" array.'}
+${yt ? '- Timestamps are MM:SS or H:MM:SS and point to where the idea appears.' : '- This source has no timestamps: leave every "timestamp" empty and return an empty "chapters" array.'}
 - "code": copy commands, code and config exactly as shown${yt ? ' or spoken' : ''}. Empty array if none.
 - "links": every URL in the ${yt ? 'description' : 'text'} plus anything ${yt ? 'the speaker' : 'the author'} names that has a findable URL. Never invent URLs.
 - "quotes": exact words only.
@@ -1304,7 +1296,7 @@ async function analyzeSource(src, onStatus) {
   let v = normalizeVideo({ ...raw, ...extra, id: src.id, title: src.title, channel: src.channel, transcript: lines, links: [], analyzedAt: Date.now(), model: state.model, isShort, durationSeconds: duration });
   const aiLinks = normalizeVideo({ id: src.id, kind, links: raw.links }).links;
   v.links = mergeLinks(extractLinks(description, 'description'), aiLinks, extractLinks(lines.map((t) => t.text).join('\n'), 'spoken'));
-  if (!yt) v.chapters = []; // no video to jump around in
+  if (!yt) v.chapters = []; // no timeline to jump around in
   v.quotes = verifyQuotes(v.quotes, lines);
   v.insights = snapToTranscript(v.insights, lines, (i) => i.title + ' ' + i.body);
   v.code = snapToTranscript(v.code, lines, (c) => c.label + ' ' + c.snippet);
@@ -1838,13 +1830,11 @@ function applyKindUI(v) {
   const yt = isYT(v), k = SOURCE_KINDS[kindOf(v)], open = $('v-open');
   if (v.url) { open.hidden = false; open.href = v.url; open.innerHTML = `<i data-lucide="external-link"></i>${esc(yt ? 'Open on YouTube' : k.open || 'Open original')}`; }
   else { open.hidden = true; open.removeAttribute('href'); }
-  const tr = hasTime(v); // a transcript rather than a written source
-  document.querySelector('.tab[data-tab="transcript"] .tab-lbl').textContent = tr ? 'Transcript' : 'Source';
-  $('panel-transcript').querySelector('h2.sec').textContent = tr ? 'Transcript' : 'Source text';
-  $('t-search').placeholder = tr ? 'Find in transcript' : 'Find in the text';
+  document.querySelector('.tab[data-tab="transcript"] .tab-lbl').textContent = yt ? 'Transcript' : 'Source';
+  $('panel-transcript').querySelector('h2.sec').textContent = yt ? 'Transcript' : 'Source text';
+  $('t-search').placeholder = yt ? 'Find in transcript' : 'Find in the text';
   $('ask-h').textContent = `Ask about this ${nounOf(v)}`;
   $('ask-chip-video').textContent = `This ${nounOf(v)}`;
-  ['note-time', 'note-time-hint', 'chapters-h', 'chapters-list'].forEach((id) => { $(id).hidden = !yt; }); // no timeline for articles and documents
   $('note-hint-line').textContent = yt ? 'Pause the video and write. Each note keeps the moment it belongs to.' : 'Write what you want to remember. Notes are kept with this ' + nounOf(v) + '.';
 }
 function updateTabCounts() {
@@ -2101,8 +2091,8 @@ async function ask(q) {
       const followFmt = ' After the answer, add one final line starting with "Follow-ups:" and then 2 or 3 short questions the learner might ask next, separated by " | ".';
       const format = 'Format in Markdown: start with a direct answer in one or two sentences, then use "### " headings only if the answer has parts, numbered lists for steps, and fenced code blocks with a language tag for every command, config or code. Keep it tight. No preamble.';
       const system = mode === 'web'
-        ? `You help ${audienceFor(v)}${isYT(v) ? ' on YouTube' : ''} (the ${nounOf(v)} is described below). Give the most complete, correct and current answer you can. Use Google Search for official documentation, current versions and full step-by-step instructions: the ${nounOf(v)} is context, not a limit. ${hasTime(v) ? `Cite moments from the ${nounOf(v)} as [MM:SS]. ` : ''}Where current practice or versions differ from the ${nounOf(v)}, say so plainly. Don't write URLs in the answer; sources are shown separately. Today is ${todayKey()}. ${format}${followFmt}`
-        : `You answer questions about one ${isYT(v) ? 'YouTube video' : nounOf(v)} for ${audienceFor(v)}, using only the ${nounOf(v)}, its text and the analysis below. ${hasTime(v) ? 'Cite moments as [MM:SS]. ' : ''}If the ${nounOf(v)} doesn't cover something, say so in one sentence and suggest switching to "${isYT(v) ? 'Video' : 'Source'} + web"; don't fill gaps from general knowledge. ${format}${followFmt}`;
+        ? `You help ${audienceFor(v)}${isYT(v) ? ' on YouTube' : ''} (the ${nounOf(v)} is described below). Give the most complete, correct and current answer you can. Use Google Search for official documentation, current versions and full step-by-step instructions: the ${nounOf(v)} is context, not a limit. ${isYT(v) ? 'Cite moments from the video as [MM:SS]. ' : ''}Where current practice or versions differ from the ${nounOf(v)}, say so plainly. Don't write URLs in the answer; sources are shown separately. Today is ${todayKey()}. ${format}${followFmt}`
+        : `You answer questions about one ${isYT(v) ? 'YouTube video' : nounOf(v)} for ${audienceFor(v)}, using only the ${nounOf(v)}, its text and the analysis below. ${isYT(v) ? 'Cite moments as [MM:SS]. ' : ''}If the ${nounOf(v)} doesn't cover something, say so in one sentence and suggest switching to "${isYT(v) ? 'Video' : 'Source'} + web"; don't fill gaps from general knowledge. ${format}${followFmt}`;
       const contents = hist.slice(0, -2).slice(-10).map((m) => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.text }] }));
       contents.push({ role: 'user', parts: [{ text: q }] });
       const sysText = `${system}\n\n${isYT(v) ? 'Video' : 'Source'} analysis: ${context}${transcript ? `\n\nTranscript:\n${transcript}` : ''}`;
@@ -2132,7 +2122,7 @@ function offlineAnswer(v, q) {
 
 function renderTranscript(query) {
   const v = state.current, q = query.trim().toLowerCase();
-  if (!v.transcript.length) { $('t-body').innerHTML = `<div class="empty"><strong>No ${hasTime(v) ? 'transcript' : 'text'} attached</strong>${isYT(v) ? 'Re-analyze with a transcript to search it here and get exact timestamps.' : 'Nothing to search here.'}</div>`; $('t-search').hidden = true; return; }
+  if (!v.transcript.length) { $('t-body').innerHTML = `<div class="empty"><strong>No ${isYT(v) ? 'transcript' : 'text'} attached</strong>${isYT(v) ? 'Re-analyze with a transcript to search it here and get exact timestamps.' : 'Nothing to search here.'}</div>`; $('t-search').hidden = true; return; }
   $('t-search').hidden = false;
   const rows = q ? v.transcript.filter((t) => t.text.toLowerCase().includes(q)) : v.transcript;
   const mark = (t) => (q ? esc(t).replace(new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), (m) => `<mark>${m}</mark>`) : esc(t));
@@ -2372,23 +2362,18 @@ async function analyzeUpload(setStatus) {
   const linkRaw = $('a-t-link').value.trim(), link = linkRaw ? safeUrl(linkRaw) : '';
   if (linkRaw && !link) throw new Error("That link doesn't look like a web address.");
   const date = $('a-t-date').value || '';
-  let kind = 'text', text = '', fileName = reuse?.fileName || '', titleGuess = '', parts = null, audioLines = null; const notes = [];
-  const pending = state.srcMode === 'file' ? state.pendingAudio : null;
+  let kind = 'text', text = '', fileName = reuse?.fileName || '', titleGuess = '', parts = null; const notes = [];
   if (state.srcMode === 'text') {
     text = $('a-t-body').value;
     if (text.trim().length < 80) throw new Error('Paste at least a few sentences to work from.');
-    if (reuse && (reuse.kind === 'file' || reuse.kind === 'web')) kind = reuse.kind;
+    if (reuse && reuse.kind === 'file') kind = 'file';
   } else {
-    const f = pending ? pending.file : $('a-doc').files[0];
+    const f = $('a-doc').files[0];
     if (!f) throw new Error('Choose a file first.');
     if (f.size > 30 * 1024 * 1024) throw new Error('That file is over 30 MB. Paste the part you need instead.');
     kind = 'file'; fileName = f.name;
     const ext = (f.name.split('.').pop() || '').toLowerCase();
-    if (isAudioFile(f)) {
-      kind = 'audio';
-      audioLines = await transcribeAudio(f, setStatus);
-      notes.push('Gemini transcribed this recording, so the wording may differ slightly from what was said and the times are approximate. Quotes are checked against the transcript, not the audio.');
-    } else if (ext === 'pdf' || f.type === 'application/pdf') {
+    if (ext === 'pdf' || f.type === 'application/pdf') {
       setStatus('Reading the PDF…');
       let got = null;
       try { got = await pdfToText(f); } catch {}
@@ -2407,124 +2392,25 @@ async function analyzeUpload(setStatus) {
     } else {
       text = await readFileText(f);
     }
-    if (!parts && !audioLines && text.trim().length < 80) throw new Error("There's not enough text in that file to analyze.");
+    if (!parts && text.trim().length < 80) throw new Error("There's not enough text in that file to analyze.");
   }
-  const lines = audioLines || (text ? parsePlainText(text) : []);
-  state.pendingAudio = null;
-  const title = $('a-t-title').value.trim() || reuse?.title || pending?.title || titleGuess || deriveTitle(text, fileName) || 'Untitled';
-  const id = reuse?.id || 's-' + hash(title + '|' + (text ? text.slice(0, 3000) + text.length : fileName + (audioLines ? audioLines.length + (audioLines[0]?.text || '').slice(0, 80) : '')));
+  const lines = text ? parsePlainText(text) : [];
+  const title = $('a-t-title').value.trim() || reuse?.title || titleGuess || deriveTitle(text, fileName) || 'Untitled';
+  const id = reuse?.id || 's-' + hash(title + '|' + (text ? text.slice(0, 3000) + text.length : fileName));
   return analyzeSource({ kind, id, url: link, title, channel: link ? hostOf(link) : '', sourceDate: date, fileName, lines, parts, notes }, setStatus);
-}
-// The extension's recording arrives as a message from its bridge script (extension/bridge.js).
-function listenForRecording() {
-  const m = location.hash.match(/^#rec=([\w-]{4,40})/);
-  if (!m) return;
-  const id = m[1];
-  history.replaceState(null, '', location.pathname + location.search);
-  let tries = 0, done = false, timer = null;
-  const onMsg = (e) => {
-    const d = e.data;
-    if (e.source !== window || !d || d.source !== 'annotated-ext' || d.type !== 'recording' || d.id !== id) return;
-    done = true; clearInterval(timer); window.removeEventListener('message', onMsg);
-    if (d.error || !(d.buffer instanceof ArrayBuffer)) { toast(d.error || "The extension couldn't find that recording.", 5000); return; }
-    const mime = str(d.mime, 60) || 'audio/webm';
-    const file = new File([d.buffer], `recording.${/mp4/.test(mime) ? 'm4a' : /ogg/.test(mime) ? 'ogg' : 'webm'}`, { type: mime });
-    openAnalyze();
-    state.pendingAudio = { file, title: str(d.title, 200), url: safeUrl(d.url) || '' };
-    setAnalyzeMode('file');
-    $('a-t-title').value = state.pendingAudio.title; $('a-t-link').value = state.pendingAudio.url;
-    $('a-rec').textContent = `A recording of ${state.pendingAudio.title ? '"' + state.pendingAudio.title + '"' : 'a tab'} came from the extension (${(file.size / 1048576).toFixed(1)} MB).`;
-    if (state.apiKey) submitAnalyze();
-    else { $('a-status').className = 'status'; $('a-status').textContent = 'Audio is transcribed by Gemini. Add your key in settings and the analysis will start.'; openSettings(); }
-  };
-  window.addEventListener('message', onMsg);
-  const ask = () => {
-    window.postMessage({ source: 'annotated', type: 'want-rec', id }, '*');
-    if (++tries > 20 && !done) { clearInterval(timer); window.removeEventListener('message', onMsg); toast("The extension didn't send the recording. Update it to version 1.4 and try again.", 6000); }
-  };
-  timer = setInterval(ask, 500); ask();
 }
 function setAnalyzeMode(mode) {
   state.srcMode = mode;
   document.querySelectorAll('#a-modes .chip').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
-  $('a-yt').hidden = mode !== 'youtube'; $('a-text').hidden = mode !== 'text'; $('a-filebox').hidden = mode !== 'file' || !!state.pendingAudio; $('a-rec').hidden = !(mode === 'file' && state.pendingAudio); $('a-web').hidden = mode !== 'web'; $('a-meta').hidden = mode === 'youtube';
-  $('a-link-row').hidden = mode === 'web';
-  $('a-url').required = mode === 'youtube'; $('a-w-url').required = mode === 'web';
-}
-// The Web link option only shows once a page reader is set up.
-function updateReaderUI() { const el = $('a-chip-web'); if (el) el.hidden = !state.readerUrl; }
-async function fetchPage(link) {
-  if (!state.readerUrl) throw new Error('Add the page reader address in settings first.');
-  let res;
-  try { res = await fetch(`${state.readerUrl.replace(/\/+$/, '')}/fetch?url=${encodeURIComponent(link)}`, { headers: state.readerToken ? { 'x-annotated-token': state.readerToken } : {} }); }
-  catch { throw new Error("Couldn't reach the page reader. Check its address in settings and your connection."); }
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `The page reader returned an error (${res.status}).`);
-  return data;
-}
-// A web page, fetched and cleaned by the page reader, then analyzed like any other source.
-async function analyzeWeb(setStatus) {
-  const reuse = state.reuseSource;
-  const link = safeUrl($('a-w-url').value.trim());
-  if (!link) throw new Error('Paste a web page link that starts with http or https.');
-  if (extractYoutubeId(link) && /youtu/i.test(link)) throw new Error('That is a YouTube link. Use the YouTube option.');
-  setStatus('Reading the page…');
-  const page = await fetchPage(link);
-  const lines = parsePlainText(page.text);
-  const notes = page.truncated ? ['The page was very long, so only the first part was read.'] : [];
-  const title = $('a-t-title').value.trim() || page.title || deriveTitle(page.text, '') || hostOf(page.url);
-  const id = reuse?.id || 's-' + hash(urlKey(page.url));
-  const channel = [page.author, page.site || hostOf(page.url)].filter(Boolean).join(', ');
-  return analyzeSource({ kind: 'web', id, url: page.url, title, channel, sourceDate: $('a-t-date').value || page.date || '', lines, notes }, setStatus);
-}
-
-/* ============================== Audio ============================== */
-const AUDIO_EXT = { mp3: 'audio/mp3', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', flac: 'audio/flac', webm: 'audio/webm', weba: 'audio/webm' };
-const AUDIO_MAX = 14 * 1024 * 1024; // the most that can be sent to Gemini inside one request
-const isAudioFile = (f) => /^audio\//.test(f.type) || !!AUDIO_EXT[(f.name.split('.').pop() || '').toLowerCase()];
-const audioMime = (f) => { const ext = (f.name.split('.').pop() || '').toLowerCase(); return /^audio\/(x-)?m4a$/.test(f.type) ? 'audio/mp4' : /^audio\/.+/.test(f.type) ? f.type.split(';')[0] : AUDIO_EXT[ext] || 'audio/mp3'; };
-const TRANSCRIBE_PROMPT = "Transcribe this recording word for word, in the language spoken. Write one line per paragraph of speech (a few sentences), each starting with its start time in square brackets as [MM:SS], or [H:MM:SS] after the first hour. When you can clearly tell speakers apart, begin the line's text with 'Speaker 1:', 'Speaker 2:' and so on. Leave out music, silence and sound effects. Do not summarize and do not add anything else: output only the lines.";
-// Convert any audio the browser can decode to 16 kHz mono WAV, a format Gemini is documented to accept. Only practical for short clips.
-async function toWav(blob) {
-  const AC = window.AudioContext || window.webkitAudioContext;
-  const ctx = new AC();
-  let buf;
-  try { buf = await ctx.decodeAudioData(await blob.arrayBuffer()); } catch { throw new Error("This browser couldn't read that audio. Export it as MP3 or WAV and try again."); } finally { ctx.close(); }
-  const rate = 16000, n = Math.ceil(buf.duration * rate);
-  if (44 + n * 2 > AUDIO_MAX) throw new Error("That audio format isn't accepted directly and the clip is too long to convert here (about 7 minutes is the most). Export it as MP3 or WAV and upload that.");
-  const off = new OfflineAudioContext(1, n, rate);
-  const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
-  const pcm = (await off.startRendering()).getChannelData(0);
-  const dv = new DataView(new ArrayBuffer(44 + n * 2));
-  const w = (o, t) => { for (let i = 0; i < t.length; i++) dv.setUint8(o + i, t.charCodeAt(i)); };
-  w(0, 'RIFF'); dv.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
-  dv.setUint32(24, rate, true); dv.setUint32(28, rate * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, n * 2, true);
-  for (let i = 0; i < n; i++) dv.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 0x7fff, true);
-  return new Blob([dv], { type: 'audio/wav' });
-}
-// Gemini listens and writes a timestamped transcript; the rest of the pipeline then treats it like any transcript.
-async function transcribeAudio(file, setStatus) {
-  if (!state.apiKey) throw new Error('Add a Gemini key in settings first: audio is transcribed by Gemini.');
-  if (file.size > AUDIO_MAX) throw new Error('This audio is over 14 MB, the most that can be sent in one go. Trim it, or record it with the extension, which keeps files to about 14 MB an hour.');
-  setStatus('Transcribing the audio… this can take a few minutes.');
-  const call = async (blob, mime) => gemini({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: mime, data: await fileToBase64(blob) } }, { text: TRANSCRIBE_PROMPT }] }], generationConfig: { temperature: 0 } });
-  let r;
-  try { r = await call(file, audioMime(file)); }
-  catch (e) {
-    if (!/mime|format|unsupported|not supported|invalid argument/i.test(e.message)) throw e;
-    setStatus('Converting the audio and trying again…');
-    r = await call(await toWav(file), 'audio/wav');
-  }
-  const lines = parseTranscriptText(r.text);
-  if (lines.reduce((n, l) => n + l.text.length, 0) < 40) throw new Error('Gemini found no speech in that audio.');
-  return lines;
+  $('a-yt').hidden = mode !== 'youtube'; $('a-text').hidden = mode !== 'text'; $('a-filebox').hidden = mode !== 'file'; $('a-meta').hidden = mode === 'youtube';
+  $('a-url').required = mode === 'youtube';
 }
 
 /* ============================== Analyze flow ============================== */
 let pendingAutoRun = false;
 function openAnalyze(url = '', reuse = null, handoff = null) {
-  state.reuseSource = null; state.pendingAudio = null; setAnalyzeMode('youtube');
-  ['a-t-body', 'a-t-title', 'a-t-link', 'a-t-date', 'a-w-url'].forEach((id) => { $(id).value = ''; });
+  state.reuseSource = null; setAnalyzeMode('youtube');
+  ['a-t-body', 'a-t-title', 'a-t-link', 'a-t-date'].forEach((id) => { $(id).value = ''; });
   $('a-doc').value = '';
   $('a-url').value = url; $('a-status').textContent = ''; $('a-status').className = 'status';
   state.pendingKnown = handoff || (reuse ? { id: reuse.id, title: reuse.title, channel: reuse.channel, lengthSeconds: reuse.durationSeconds, isShort: reuse.isShort } : null);
@@ -2540,7 +2426,6 @@ function openAnalyze(url = '', reuse = null, handoff = null) {
 function reanalyzeStored(v) {
   openAnalyze();
   state.reuseSource = v;
-  if (v.kind === 'web' && v.url && state.readerUrl) { setAnalyzeMode('web'); $('a-w-url').value = v.url; $('a-status').textContent = 'The page will be fetched again, so changes since last time are picked up.'; return; }
   setAnalyzeMode('text');
   $('a-t-title').value = v.title; $('a-t-link').value = v.url || ''; $('a-t-date').value = /^\d{4}-\d{2}-\d{2}$/.test(v.sourceDate) ? v.sourceDate : '';
   if (v.transcript.length) $('a-t-body').value = v.transcript.map(lineText).join('\n\n');
@@ -2554,18 +2439,10 @@ async function submitAnalyze() {
   try {
     let v;
     if (state.srcMode === 'youtube' || !state.srcMode) {
-      const raw = $('a-url').value.trim();
-      if (raw && !extractYoutubeId(raw) && /^https?:\/\//i.test(raw)) {
-        if (!state.readerUrl) throw new Error("That isn't a YouTube link. To read a web page, add the page reader in settings, or paste its text.");
-        setAnalyzeMode('web'); $('a-w-url').value = raw;
-        status.className = 'status'; status.textContent = "That isn't a YouTube link, so it's set up as a web page. Press Analyze to read it.";
-        return;
-      }
       const urlId = extractYoutubeId($('a-url').value);
       const known = state.pendingKnown && extractYoutubeId(state.pendingKnown.id) === urlId ? state.pendingKnown : null;
       v = await analyzeVideo({ url: $('a-url').value, description: $('a-desc').value.trim(), transcriptRaw: $('a-transcript').value.trim(), known }, setStatus);
-    } else if (state.srcMode === 'web') v = await analyzeWeb(setStatus);
-    else v = await analyzeUpload(setStatus);
+    } else v = await analyzeUpload(setStatus);
     addToLibrary(v);
     $('dlg-analyze').close();
     state.tab = 'understand'; openVideo(v.id); updateDueBadge();
