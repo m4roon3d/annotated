@@ -1,0 +1,8 @@
+name = "annotated-reader"
+main = "index.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+# Sites allowed to call the reader (comma separated). localhost is always allowed for testing.
+ALLOWED_ORIGINS = "https://m4roon3d.github.io"
+# Optional secret: run `npx wrangler secret put ACCESS_TOKEN`, then paste the same token into annotated's settings.

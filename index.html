@@ -588,7 +588,7 @@ dialog[open]::backdrop { animation: fadeIn 0.2s ease-out; }
           <div style="grid-column:1/-1;display:flex;gap:6px"><button class="btn btn-sm mic" type="button" data-action="dictate-note" aria-pressed="false" title="Dictate a note"><i data-lucide="mic"></i>Dictate</button><button class="btn btn-sm" type="submit" style="flex:1">Add note</button></div>
         </form>
         <div id="notes-list"></div>
-        <h2 style="margin-top:24px">Chapters</h2>
+        <h2 id="chapters-h" style="margin-top:24px">Chapters</h2>
         <div id="chapters-list"></div>
       </div>
       </details>
@@ -672,6 +672,12 @@ dialog[open]::backdrop { animation: fadeIn 0.2s ease-out; }
       </label>
       <label class="f">New flashcards per day <small>Keeps Today's review from piling up. Cards already in progress still come back when due.</small>
         <input class="input" id="s-new-per-day" type="number" min="1" max="50" style="width:120px" />
+      </label>
+      <label class="f">Page reader address <small>Optional. Lets annotated read web links. Deploy the Worker in the worker folder (see worker/README.md) and paste its address here.</small>
+        <input class="input" id="s-reader" type="url" placeholder="https://annotated-reader.your-name.workers.dev" autocomplete="off" />
+      </label>
+      <label class="f">Page reader access token <small>Only if you set ACCESS_TOKEN on the Worker. Stored only in this browser.</small>
+        <input class="input" id="s-reader-token" type="password" autocomplete="off" />
       </label>
       <div class="status" id="s-status" role="status"></div>
       <div class="dlg-foot">
@@ -2601,6 +2607,7 @@ function toggleTheme() { state.dark = !state.dark; document.documentElement.clas
 function openSettings() {
   $('s-key').value = state.apiKey; fillModelSelect(); $('s-status').textContent = '';
   $('s-voice').value = state.voice; $('s-new-per-day').value = state.newPerDay;
+  $('s-reader').value = state.readerUrl; $('s-reader-token').value = state.readerToken;
   $('s-voice-name').innerHTML = VOICES.map((n) => `<option ${n === state.voiceName ? 'selected' : ''}>${n}</option>`).join('');
   $('dlg-settings').showModal();
 }
@@ -2791,6 +2798,9 @@ $('settings-form').addEventListener('submit', (e) => {
   ls.set('td_api_key', state.apiKey); ls.set('td_model', state.model);
   state.voice = $('s-voice').value; state.voiceName = $('s-voice-name').value || state.voiceName;
   ls.set('td_voice', state.voice); ls.set('td_voice_name', state.voiceName);
+  const readerIn = $('s-reader').value.trim();
+  state.readerUrl = (readerIn ? safeUrl(readerIn) || '' : '').replace(/\/+$/, ''); state.readerToken = $('s-reader-token').value.trim();
+  ls.set('td_reader_url', state.readerUrl); ls.set('td_reader_token', state.readerToken); updateReaderUI();
   state.newPerDay = Math.min(50, Math.max(1, Number($('s-new-per-day').value) || 10)); ls.set('td_new_per_day', String(state.newPerDay)); updateDueBadge(); state.recap = null; if (state.current) renderRecapBar();
   updateKeyIndicator(); $('dlg-settings').close(); toast('Settings saved');
   if (pendingAutoRun && state.apiKey) { pendingAutoRun = false; openAnalyze($('a-url').value, null, state.pendingKnown); submitAnalyze(); }
@@ -2803,8 +2813,9 @@ $('note-time').addEventListener('input', () => { $('note-time').dataset.manual =
 $('note-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const text = $('note-text').value.trim(); if (!text || !state.current) return;
+  const yt = isYT(state.current);
   const sec = $('note-time').value.trim() ? parseTs($('note-time').value) : (state.playerTime ?? 0);
-  (state.notes[state.current.id] ||= []).push({ id: uid(), seconds: Math.floor(sec), timestamp: fmtTs(sec), text });
+  (state.notes[state.current.id] ||= []).push({ id: uid(), seconds: yt ? Math.floor(sec) : null, timestamp: yt ? fmtTs(sec) : '', text });
   persist('notes'); renderNotes();
   $('note-text').value = ''; $('note-time').value = ''; delete $('note-time').dataset.manual; $('note-time-hint').textContent = 'Filled from the player';
 });
@@ -2835,6 +2846,7 @@ async function init() {
   state.dark = ls.get('td_dark', null) === null ? window.matchMedia('(prefers-color-scheme: dark)').matches : ls.get('td_dark') === 'true';
   document.documentElement.classList.toggle('dark', state.dark);
   state.apiKey = ls.get('td_api_key', '');
+  state.readerUrl = ls.get('td_reader_url', ''); state.readerToken = ls.get('td_reader_token', ''); updateReaderUI();
   state.askMode = ls.get('td_ask_mode', 'web') === 'video' ? 'video' : 'web';
   state.voice = ls.get('td_voice', null) || (state.apiKey ? 'gemini' : 'browser');
   state.voiceName = VOICES.includes(ls.get('td_voice_name')) ? ls.get('td_voice_name') : 'Kore';
