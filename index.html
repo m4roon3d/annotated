@@ -1371,7 +1371,8 @@ function loadPlayer(v) {
   });
 }
 window.addEventListener('message', (e) => {
-  if (!/youtube(-nocookie)?\.com$/.test(new URL(e.origin || 'http://x').host)) return;
+  let host = ''; try { host = new URL(e.origin).host; } catch {}
+  if (!/youtube(-nocookie)?\.com$/.test(host)) return;
   try {
     const d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
     if (d?.info && typeof d.info.currentTime === 'number') state.playerTime = d.info.currentTime;
@@ -1386,7 +1387,7 @@ function seek(sec) {
   post('seekTo', [sec, true]); post('playVideo', []);
   state.playerTime = sec;
 }
-const tsBtn = (item) => (item && item.seconds != null ? `<button class="ts" data-seek="${item.seconds}" title="Play from ${esc(item.timestamp)}"><i data-lucide="play"></i>${esc(item.timestamp)}</button>` : '');
+const tsBtn = (item) => (item && item.seconds != null && state.current && !isYT(state.current) ? `<span class="ts">${esc(item.timestamp)}</span>` : item && item.seconds != null ? `<button class="ts" data-seek="${item.seconds}" title="Play from ${esc(item.timestamp)}"><i data-lucide="play"></i>${esc(item.timestamp)}</button>` : '');
 
 /* ============================== Spaced repetition (SM-2) ============================== */
 const newPerDay = () => state.newPerDay || 10;
@@ -2804,6 +2805,7 @@ $('settings-form').addEventListener('submit', (e) => {
   state.newPerDay = Math.min(50, Math.max(1, Number($('s-new-per-day').value) || 10)); ls.set('td_new_per_day', String(state.newPerDay)); updateDueBadge(); state.recap = null; if (state.current) renderRecapBar();
   updateKeyIndicator(); $('dlg-settings').close(); toast('Settings saved');
   if (pendingAutoRun && state.apiKey) { pendingAutoRun = false; openAnalyze($('a-url').value, null, state.pendingKnown); submitAnalyze(); }
+  else if (state.pendingAudio && state.apiKey && $('dlg-analyze').open) submitAnalyze();
 });
 $('note-text').addEventListener('focus', () => {
   if (state.playerTime != null && !$('note-time').dataset.manual) { $('note-time').value = fmtTs(state.playerTime); $('note-time-hint').textContent = 'From the player'; }
@@ -2890,6 +2892,7 @@ async function init() {
   else { setView('empty'); renderLibrary(); }
   placeSide();
   handleIncoming(handoff, extractYoutubeId(incoming));
+  listenForRecording();
 }
 function handleIncoming(handoff, plainId = null) {
   if (handoff && handoff.length > 1) { queueAdd(handoff); openQueue(); return; }
@@ -2901,7 +2904,7 @@ function handleIncoming(handoff, plainId = null) {
   if (state.apiKey) submitAnalyze();
   else { $('a-status').textContent = 'Add a Gemini key in settings to analyze this video.'; pendingAutoRun = true; }
 }
-window.addEventListener('hashchange', () => { const h = readHandoff(); if (h) handleIncoming(h); });
+window.addEventListener('hashchange', () => { const h = readHandoff(); if (h) handleIncoming(h); else listenForRecording(); });
 init();
 </script>
 </body>

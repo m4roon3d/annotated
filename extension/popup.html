@@ -21,11 +21,20 @@
   <p id="here">Open a YouTube video or Short to study or save it.</p>
   <button id="btn-study" class="primary" type="button" disabled>Study this video</button>
   <button id="btn-save" type="button" disabled>Save for later</button>
+  <h2>Record a tab</h2>
+  <p id="rec-note" style="margin-bottom:6px">For pages with no transcript, such as Rumble, Instagram or Facebook. Records the sound playing in this tab. Only record what you have the right to.</p>
+  <button id="btn-rec" type="button" disabled>Record this tab's audio</button>
+  <button id="btn-rec-stop" class="primary" type="button" hidden>Stop and analyze</button>
+  <button id="btn-rec-send" class="primary" type="button" hidden>Analyze recording</button>
+  <button id="btn-rec-save" type="button" hidden>Save audio file</button>
+  <button id="btn-rec-discard" class="link" type="button" hidden>Discard recording</button>
+  <div id="rec-status" style="font-size:12px;color:#5E6B78;margin-top:6px"></div>
   <h2 id="saved-title">Saved (0)</h2>
   <ul id="saved"></ul>
   <button id="btn-run" class="primary" type="button" disabled>Analyze saved videos</button>
   <button id="btn-clear" class="link" type="button" hidden>Clear saved list</button>
   <div id="msg"></div>
+  <script src="recdb.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>
