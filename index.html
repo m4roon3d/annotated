@@ -826,7 +826,7 @@ const kindOf = (v) => (SOURCE_KINDS[v?.kind] ? v.kind : 'youtube');
 const isYT = (v) => kindOf(v) === 'youtube';
 const nounOf = (v) => SOURCE_KINDS[kindOf(v)].noun;
 const aNoun = (n) => (/^[aeiou]/.test(n) ? 'an ' : 'a ') + n;
-const lineText = (t) => (t.timestamp ? lineText(t) : t.text);
+const lineText = (t) => (t.timestamp ? `[${t.timestamp}] ${t.text}` : t.text);
 const audienceFor = (v) => `someone learning from this ${(v.contentType || nounOf(v)).toLowerCase()}`;
 const LENSES = { engineer: 'an engineer who will build with this', student: 'a student learning the topic', lead: 'a tech lead or PM deciding what to adopt' };
 
