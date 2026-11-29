@@ -102,18 +102,11 @@ SRS records are keyed `${videoId}:${hash(question)}`, so re-analysing a video ke
 
 ## Sources (v2.1)
 Every input becomes one video-shaped record, so Understand, Act, Retain and Ask work on all of them unchanged.
-- **`kind`:** `youtube` (default, also for records saved before this field existed), `text` (pasted), `file` (uploaded: PDF, .txt, .md, .html, .csv), `web`, `audio`. `SOURCE_KINDS` holds the label, noun ("video", "article", "document"…) and icon for each; `kindOf`, `isYT` and `nounOf` are the helpers.
+- **`kind`:** `youtube` (default, also for records saved before this field existed), `text`, `pdf`, `web`, `audio`. `SOURCE_KINDS` holds the label, noun ("video", "article", "document"…) and icon for each; `kindOf`, `isYT` and `nounOf` are the helpers.
 - **Extra fields:** `sourceDate` (when it was published or written, passed to the web check), `fileName`. For non-YouTube sources `url` is the original address or empty, and `id` is `s-` plus a hash.
 - **Text lives in `transcript[]`**, one entry per paragraph, with empty `timestamp` and null `seconds`. The Transcript tab is labelled **Source** for these, the player becomes a small source card, and chapters are dropped.
 - **Pipeline:** `analyzeSource(src, onStatus)` is the single path (extraction pass, post-processing, web check). `analyzeVideo` only looks up YouTube metadata and calls it. `src.parts` can carry extra Gemini parts (for example a PDF) in place of the transcript.
 - **Content types** added: Article, Documentation, Paper, Notes.
-
-## Adding a source by hand
-The **Add a source** dialog has three modes: YouTube (the original form), **Paste text** and **Upload a file**. Text and file modes share optional Title, Original link and Date fields.
-- **Text and files:** `parsePlainText` splits on blank lines and keeps line breaks inside a paragraph so code survives. HTML files go through `htmlToText` (scripts, styles and navigation removed). The title comes from the field, then the PDF metadata or HTML `<title>`, then the first line, then the file name.
-- **PDFs:** text is extracted in the browser with pdf.js (3.11.174 from cdnjs, loaded on first use; its worker is fetched as a blob because it is cross-origin). If there is no usable text layer (a scan), or pdf.js can't load, the PDF is sent to Gemini as `inline_data` (14 MB limit, needs a key). In that case `transcript[]` is empty, so quotes aren't verified and the Source tab has nothing to search; a note on the record says so.
-- **Re-analyze** a stored non-video source reopens the dialog with its text filled in (`reanalyzeStored`) and replaces the record. A scan-only PDF asks for the file again.
-- Not supported: .docx (save as PDF or paste the text).
 
 ## Next milestones
 1. Thin backend (Cloudflare Worker or Supabase Edge Function): transcript and description auto-fetch, Gemini calls server-side, cache the neutral analysis per video ID, HEAD-check links.
