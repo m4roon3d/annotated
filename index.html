@@ -274,6 +274,12 @@ mark { background: var(--hl); color: var(--hl-ink); padding: 0 1px; }
 /* Companion */
 .player { aspect-ratio: 16/9; background: #000; }
 .player iframe { width: 100%; height: 100%; border: 0; display: block; }
+.player.srccard { aspect-ratio: auto; background: var(--sunk); }
+.srcbox { padding: 16px 18px; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.srcbox svg { width: 22px; height: 22px; color: var(--muted); margin-bottom: 4px; }
+.srcbox span { color: var(--muted); overflow-wrap: anywhere; }
+.thumb.ico { display: grid; place-items: center; color: var(--muted); }
+.thumb.ico svg { width: 18px; height: 18px; }
 .side-body { padding: 18px; }
 .side h2 { font-size: 15px; font-weight: 700; margin: 0 0 4px; }
 .note-form { display: grid; grid-template-columns: 72px 1fr; gap: 8px; margin: 10px 0 14px; }
@@ -532,9 +538,9 @@ dialog[open]::backdrop { animation: fadeIn 0.2s ease-out; }
       <section class="panel" id="panel-act" role="tabpanel"></section>
       <section class="panel" id="panel-retain" role="tabpanel"></section>
       <section class="panel" id="panel-ask" role="tabpanel">
-        <h2 class="sec">Ask about this video</h2>
+        <h2 class="sec" id="ask-h">Ask about this video</h2>
         <div class="askmode" role="group" aria-label="Where answers come from">
-          <button class="chip" data-action="ask-mode" data-mode="video">This video</button>
+          <button class="chip" data-action="ask-mode" data-mode="video" id="ask-chip-video">This video</button>
           <button class="chip" data-action="ask-mode" data-mode="web">Video + web</button>
         </div>
         <p class="sec-note" id="ask-note"></p>
@@ -569,7 +575,7 @@ dialog[open]::backdrop { animation: fadeIn 0.2s ease-out; }
       <summary><i data-lucide="notebook-pen"></i>Notes and chapters <span id="notes-count" style="color:var(--muted);font-weight:400"></span></summary>
       <div class="side-body">
         <h2>Notes</h2>
-        <p class="sec-note" style="font-size:13px;margin:0">Pause the video and write. Each note keeps the moment it belongs to.</p>
+        <p class="sec-note" id="note-hint-line" style="font-size:13px;margin:0">Pause the video and write. Each note keeps the moment it belongs to.</p>
         <form class="note-form" id="note-form">
           <label class="sr" for="note-time">Time</label>
           <input class="input" id="note-time" placeholder="00:00" inputmode="numeric" />
@@ -807,15 +813,29 @@ const state = {
   retainOff: {}, newPerDay: 10, libGroup: 'collection', collapsed: {},
 };
 const DEFAULT_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-pro-preview', 'gemini-4-argon'];
-const CONTENT_TYPES = ['Tutorial', 'Talk', 'Podcast', 'Interview', 'Explainer', 'Review', 'News', 'Short tip', 'Other'];
-const audienceFor = (v) => `someone learning from this ${(v.contentType || 'video').toLowerCase()}`;
+const CONTENT_TYPES = ['Tutorial', 'Talk', 'Podcast', 'Interview', 'Explainer', 'Review', 'News', 'Short tip', 'Article', 'Documentation', 'Paper', 'Notes', 'Other'];
+// Every input becomes one video-shaped record; `kind` says where it came from. Records saved before this existed have no kind and are YouTube.
+const SOURCE_KINDS = {
+  youtube: { label: 'YouTube', noun: 'video', open: 'Open on YouTube', icon: 'video' },
+  text: { label: 'Pasted text', noun: 'text', open: '', icon: 'clipboard' },
+  pdf: { label: 'Document', noun: 'document', open: '', icon: 'file-text' },
+  web: { label: 'Web page', noun: 'article', open: 'Open original', icon: 'globe' },
+  audio: { label: 'Recording', noun: 'recording', open: 'Open original', icon: 'mic' },
+};
+const kindOf = (v) => (SOURCE_KINDS[v?.kind] ? v.kind : 'youtube');
+const isYT = (v) => kindOf(v) === 'youtube';
+const nounOf = (v) => SOURCE_KINDS[kindOf(v)].noun;
+const aNoun = (n) => (/^[aeiou]/.test(n) ? 'an ' : 'a ') + n;
+const lineText = (t) => (t.timestamp ? `[${t.timestamp}] ${t.text}` : t.text);
+const audienceFor = (v) => `someone learning from this ${(v.contentType || nounOf(v)).toLowerCase()}`;
 const LENSES = { engineer: 'an engineer who will build with this', student: 'a student learning the topic', lead: 'a tech lead or PM deciding what to adopt' };
 
 /* ============================== Normalisation ============================== */
 // Accepts the new schema and the original prototype schema, and returns a fully-shaped, safe video object.
 function normalizeVideo(raw) {
   const v = raw || {};
-  const id = extractYoutubeId(v.id) || extractYoutubeId(v.url) || str(v.id, 20);
+  const kind = SOURCE_KINDS[v.kind] ? v.kind : 'youtube';
+  const id = kind === 'youtube' ? (extractYoutubeId(v.id) || extractYoutubeId(v.url) || str(v.id, 20)) : str(v.id, 40) || 's-' + hash(str(v.title, 300) + str(v.url, 300) + Date.now());
   const withTs = (x) => ({ ...tsOf(x) });
   const srcList = (list) => arr(list).map((s) => ({ title: str(s?.title, 120) || hostOf(s?.url), url: safeUrl(s?.url) })).filter((s) => s.url);
 
@@ -833,8 +853,10 @@ function normalizeVideo(raw) {
   const transcript = arr(v.transcript).map((t) => ({ ...withTs(t), text: str(t.text, 2000) })).filter((t) => t.text);
 
   return {
-    id, url: `https://www.youtube.com/watch?v=${id}`,
-    title: str(v.title, 300) || `YouTube video ${id}`, channel: str(v.channel, 120) || 'Unknown channel',
+    id, kind, url: kind === 'youtube' ? `https://www.youtube.com/watch?v=${id}` : safeUrl(v.sourceUrl || v.url) || '',
+    sourceDate: str(v.sourceDate, 40), fileName: str(v.fileName, 200),
+    title: str(v.title, 300) || (kind === 'youtube' ? `YouTube video ${id}` : `Untitled ${SOURCE_KINDS[kind].noun}`),
+    channel: str(v.channel, 120) || (kind === 'youtube' ? 'Unknown channel' : SOURCE_KINDS[kind].label),
     topic: str(v.topic, 60), lens: LENSES[v.lens] ? v.lens : 'engineer',
     contentType: CONTENT_TYPES.includes(v.contentType) ? v.contentType : '', isShort: !!v.isShort,
     durationSeconds: Number.isFinite(Number(v.durationSeconds)) && Number(v.durationSeconds) > 0 ? Math.round(Number(v.durationSeconds)) : null,
@@ -1086,7 +1108,7 @@ function parseJsonLoose(text) {
 }
 
 const EXTRACT_SCHEMA = `{
-"contentType": "Tutorial|Talk|Podcast|Interview|Explainer|Review|News|Short tip|Other",
+"contentType": "Tutorial|Talk|Podcast|Interview|Explainer|Review|News|Short tip|Article|Documentation|Paper|Notes|Other",
 "topic": "1-3 words naming the subject, for grouping videos",
 "speakers": ["names of people speaking, if known"],
 "coreThesis": "1-2 sentences: the central argument",
@@ -1105,45 +1127,57 @@ const EXTRACT_SCHEMA = `{
 "questions": {"video": ["3 short questions a learner would ask that THIS video answers, naming its specific tools, people or ideas"], "web": ["3 short questions that go beyond this video: current versions, alternatives, costs, how to apply it today"]}
 }`;
 
-async function extractPass({ id, url, meta, transcriptText, description, isShort, duration }) {
+async function extractPass(src, transcriptText) {
+  const { kind, id, url, title, channel, description, isShort, duration } = src;
+  const yt = kind === 'youtube';
+  const noun = SOURCE_KINDS[kind].noun;
   const existingCollections = collectionNames();
   const sizes = isShort
     ? '- This is a short video, so keep it compact: 1-3 insights, 0-3 playbook items, 0-1 shifts, 0-1 quotes, 1 flashcard, 0-1 quiz questions, no chapters, and frameworks only if one is stated.'
-    : `- 4-8 insights, 3-8 playbook items, 2-4 shifts, 2-4 quotes, 4-6 quiz questions.${duration > 2700 ? ' This is a long video: use up to 12 insights, and chapters every 5-10 minutes.' : ''}`;
-  const prompt = `You are building a study guide from a YouTube video for a curious, busy learner.
-Video: ${url}${meta.title ? `\nTitle: ${meta.title}` : ''}${meta.author_name ? `\nChannel: ${meta.author_name}` : ''}${duration ? `\nLength: ${fmtTs(duration)}` : ''}
-${description ? `\nCreator's description:\n${description.slice(0, 12000)}\n` : ''}${transcriptText ? `\nTranscript (timestamps in brackets):\n${transcriptText}\n` : ''}
-First decide what kind of video this is and set "contentType". Then shape everything for that kind:
+    : `- 4-8 insights, 3-8 playbook items, 2-4 shifts, 2-4 quotes, 4-6 quiz questions.${yt && duration > 2700 ? ' This is a long video: use up to 12 insights, and chapters every 5-10 minutes.' : ''}${!yt && transcriptText.length > 40000 ? ' This is a long text: use up to 12 insights.' : ''}`;
+  const head = yt
+    ? `You are building a study guide from a YouTube video for a curious, busy learner.
+Video: ${url}${title ? `\nTitle: ${title}` : ''}${channel ? `\nChannel: ${channel}` : ''}${duration ? `\nLength: ${fmtTs(duration)}` : ''}`
+    : `You are building a study guide from ${aNoun(noun)} for a curious, busy learner.
+Title: ${title}${channel && channel !== SOURCE_KINDS[kind].label ? `\nSource: ${channel}` : ''}${url ? `\nAddress: ${url}` : ''}${src.sourceDate ? `\nPublished or written: ${src.sourceDate}` : ''}`;
+  const prompt = `${head}
+${description ? `\n${yt ? "Creator's description" : 'Notes from the learner'}:\n${description.slice(0, 12000)}\n` : ''}${transcriptText ? (yt ? `\nTranscript (timestamps in brackets):\n${transcriptText}\n` : `\nSource text:\n${transcriptText}\n`) : ''}
+First decide what kind of ${noun} this is and set "contentType". Then shape everything for that kind:
 - Tutorial: concrete steps, exact commands, code and config, and gotchas.
 - Podcast or Interview: the main arguments and who made them (name the speaker), where they disagree, and every book, person, tool or company mentioned (add it to "links" when a URL is findable).
 - Talk or Explainer: the core ideas, mental models and the evidence given.
 - Review or News: the claims, the verdict, and what would change it.
 - Short tip: the one idea and how to apply it.
+- Article, Documentation or Paper: the main claims, the steps or API usage, every command and code sample, and the versions and dates it mentions.
+- Notes: what the author wants to remember or do.
 Rules:
-- Only include what the video actually says or shows. Do not add outside knowledge here.
-- Timestamps are MM:SS or H:MM:SS and point to where the idea appears.
-- "code": copy commands, code and config exactly as shown or spoken. Empty array if none.
-- "links": every URL in the description plus anything the speaker names that has a findable URL. Never invent URLs.
+- Only include what the ${noun} actually says or shows. Do not add outside knowledge here.
+${yt ? '- Timestamps are MM:SS or H:MM:SS and point to where the idea appears.' : '- This source has no timestamps: leave every "timestamp" empty and return an empty "chapters" array.'}
+- "code": copy commands, code and config exactly as shown${yt ? ' or spoken' : ''}. Empty array if none.
+- "links": every URL in the ${yt ? 'description' : 'text'} plus anything ${yt ? 'the speaker' : 'the author'} names that has a findable URL. Never invent URLs.
 - "quotes": exact words only.
-- "flashcards": only things worth remembering a month from now. Fewer, better cards beat many. Match the card kind to the video:
+- "flashcards": only things worth remembering a month from now. Fewer, better cards beat many. Match the card kind to the ${noun}:
   Tutorial: up to 10 "fact" cards on steps, commands, settings and gotchas.
   Podcast or Interview: up to 8 cards. Use "idea" cards for the main arguments and "who" cards for who argued what or what they recommended (books, tools, people).
   Talk or Explainer: up to 8 "idea" cards plus 1-2 "apply" cards. An apply card asks where the learner could use the idea (e.g. "Where could you use X this week?"), and its answer suggests one concrete way.
+  Article, Documentation or Paper: up to 8 "fact" cards on steps, settings, definitions and gotchas.
+  Notes: up to 5 cards.
   Review or News: at most 1 card, and none if nothing will matter in a month.
   Short tip: 1 card.
-${existingCollections.length ? `- "topic": put the video in one of these existing collections if one fits: ${existingCollections.map((c) => `"${c}"`).join(', ')}. Otherwise name a new one in 1-3 words.\n` : ''}${sizes}
+${existingCollections.length ? `- "topic": put the ${noun} in one of these existing collections if one fits: ${existingCollections.map((c) => `"${c}"`).join(', ')}. Otherwise name a new one in 1-3 words.\n` : ''}${sizes}
 Return only JSON in this shape:
 ${EXTRACT_SCHEMA}`;
   const parts = [];
-  if (!transcriptText) parts.push({ file_data: { file_uri: `https://www.youtube.com/watch?v=${id}` } });
+  if (src.parts?.length) parts.push(...src.parts);
+  else if (yt && !transcriptText) parts.push({ file_data: { file_uri: `https://www.youtube.com/watch?v=${id}` } });
   parts.push({ text: prompt });
   const body = { contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.2 } };
   // Long videos (podcasts, lectures) are read at low visual detail so they fit in Gemini's context.
-  if (!transcriptText && duration > 1200) body.generationConfig.mediaResolution = 'MEDIA_RESOLUTION_LOW';
+  if (yt && !transcriptText && duration > 1200) body.generationConfig.mediaResolution = 'MEDIA_RESOLUTION_LOW';
   let r;
   try { r = await gemini(body); }
   catch (e) {
-    if (transcriptText || body.generationConfig.mediaResolution || !/token|too long|exceed|context|limit/i.test(e.message)) throw e;
+    if (!yt || transcriptText || body.generationConfig.mediaResolution || !/token|too long|exceed|context|limit/i.test(e.message)) throw e;
     body.generationConfig.mediaResolution = 'MEDIA_RESOLUTION_LOW'; // video turned out too long: retry at low detail
     r = await gemini(body);
   }
@@ -1157,17 +1191,17 @@ ${EXTRACT_SCHEMA}`;
 // Pass 2: grounded web check. Free text (not JSON mode) so Gemini returns citation metadata.
 async function webPass(v, topics) {
   const counts = v.isShort ? 'Give 1-2 CAVEAT lines, 1-3 READ lines, 0-2 PREREQ lines and 0-2 NEXT lines.' : 'Give 2-5 CAVEAT lines, 3-6 READ lines, 2-4 PREREQ lines and 2-4 NEXT lines.';
-  const prompt = `Today is ${todayKey()}. Check this YouTube ${(v.contentType || 'video').toLowerCase()} against the current web using Google Search. Look for claims that are out of date, disputed or need context, and for the best places to go deeper.
+  const prompt = `Today is ${todayKey()}. Check this ${isYT(v) ? 'YouTube ' : ''}${(v.contentType || nounOf(v)).toLowerCase()} against the current web using Google Search. Look for claims that are out of date, disputed or need context, and for the best places to go deeper.
 Title: ${v.title}
-Channel: ${v.channel}
+${isYT(v) ? 'Channel' : 'Source'}: ${v.channel}${v.sourceDate ? `\nPublished or written: ${v.sourceDate}` : ''}
 Central claim: ${v.coreThesis}
 Topics to check: ${[...topics, ...v.links.slice(0, 8).map((l) => l.title)].filter(Boolean).join('; ')}
 
 Reply with ONLY lines in these formats, one item per line, nothing else:
 CAVEAT|Update or Deprecation or Cost or Correction or Context|one or two sentences on what has changed, what is disputed or what to watch for, with dates where known
 READ|title of an official doc or high-quality page|why it's worth reading
-PREREQ|something to know before this video
-NEXT|what to learn after this video
+PREREQ|something to know before this ${nounOf(v)}
+NEXT|what to learn after this ${nounOf(v)}
 ${counts}`;
   const r = await gemini({ contents: [{ role: 'user', parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0.2 } });
   const g = r.grounding || {};
@@ -1202,34 +1236,33 @@ async function fetchMeta(id) {
   return {};
 }
 
-async function analyzeVideo({ url, description = '', transcriptRaw = '', known = null }, onStatus) {
-  const id = extractYoutubeId(url);
-  if (!id) throw new Error("That doesn't look like a YouTube link.");
-  onStatus('Looking up the video…');
-  const meta = known?.title ? { title: known.title, author_name: known.channel } : await fetchMeta(id);
-  const duration = known?.lengthSeconds || null;
-  const isShort = (duration && duration <= 180) || !!known?.isShort || /\/shorts\//i.test(url);
-  const transcript = transcriptRaw ? parseTranscriptText(transcriptRaw) : [];
-  const notesOnSource = [];
+// One pipeline for every source. src: { kind, id, url, title, channel, description, lines[], duration, isShort, sourceDate, fileName, parts[], notes[] }
+async function analyzeSource(src, onStatus) {
+  const kind = src.kind, yt = kind === 'youtube';
+  const lines = src.lines || [], description = src.description || '', duration = src.duration || null, isShort = !!src.isShort;
+  const notesOnSource = [...(src.notes || [])];
   const LIMIT = 150000;
-  let transcriptText = transcript.map((t) => `[${t.timestamp}] ${t.text}`).join('\n');
-  if (transcriptText.length > LIMIT) { transcriptText = transcriptText.slice(0, LIMIT); notesOnSource.push(`Transcript was longer than ${LIMIT / 1000}k characters; the analysis covers the first part only.`); }
-  if (!transcript.length) notesOnSource.push('Gemini watched the video directly. Add a transcript to check quotes word for word and get exact timestamps.');
+  let transcriptText = lines.map(lineText).join('\n');
+  if (transcriptText.length > LIMIT) { transcriptText = transcriptText.slice(0, LIMIT); notesOnSource.push(`${yt ? 'Transcript' : 'Text'} was longer than ${LIMIT / 1000}k characters; the analysis covers the first part only.`); }
+  if (!lines.length && yt) notesOnSource.push('Gemini watched the video directly. Add a transcript to check quotes word for word and get exact timestamps.');
+  const extra = { kind, sourceUrl: src.url || '', sourceDate: src.sourceDate || '', fileName: src.fileName || '' };
+  const cleanSrc = { ...src, lines, description, duration, isShort };
 
   if (!state.apiKey) {
-    if (!transcript.length && !description) throw new Error('Without a Gemini key, paste a transcript or description to analyze.');
+    if (!lines.length && !description) throw new Error(yt ? 'Without a Gemini key, paste a transcript or description to analyze.' : 'Add a Gemini key in settings to analyze this source.');
     onStatus('Extracting without AI…');
-    return { ...offlineAnalysis(id, meta, transcript, description), isShort, durationSeconds: duration };
+    return { ...offlineAnalysis(src.id, { title: src.title, author_name: src.channel }, lines, description, extra), isShort, durationSeconds: duration };
   }
 
-  onStatus(transcript.length ? 'Reading the transcript…' : duration > 1200 ? 'Watching the video… long episodes can take a few minutes.' : 'Watching the video… this can take a minute.');
-  const raw = await extractPass({ id, url, meta, transcriptText, description, isShort, duration });
-  let v = normalizeVideo({ ...raw, id, title: meta.title, channel: meta.author_name, transcript, links: [], analyzedAt: Date.now(), model: state.model, isShort, durationSeconds: duration });
-  const aiLinks = normalizeVideo({ id, links: raw.links }).links;
-  v.links = mergeLinks(extractLinks(description, 'description'), aiLinks, extractLinks(transcript.map((t) => t.text).join('\n'), 'spoken'));
-  v.quotes = verifyQuotes(v.quotes, transcript);
-  v.insights = snapToTranscript(v.insights, transcript, (i) => i.title + ' ' + i.body);
-  v.code = snapToTranscript(v.code, transcript, (c) => c.label + ' ' + c.snippet);
+  onStatus(!yt ? 'Reading the ' + SOURCE_KINDS[kind].noun + '…' : lines.length ? 'Reading the transcript…' : duration > 1200 ? 'Watching the video… long episodes can take a few minutes.' : 'Watching the video… this can take a minute.');
+  const raw = await extractPass(cleanSrc, transcriptText);
+  let v = normalizeVideo({ ...raw, ...extra, id: src.id, title: src.title, channel: src.channel, transcript: lines, links: [], analyzedAt: Date.now(), model: state.model, isShort, durationSeconds: duration });
+  const aiLinks = normalizeVideo({ id: src.id, kind, links: raw.links }).links;
+  v.links = mergeLinks(extractLinks(description, 'description'), aiLinks, extractLinks(lines.map((t) => t.text).join('\n'), 'spoken'));
+  if (!yt) v.chapters = []; // no timeline to jump around in
+  v.quotes = verifyQuotes(v.quotes, lines);
+  v.insights = snapToTranscript(v.insights, lines, (i) => i.title + ' ' + i.body);
+  v.code = snapToTranscript(v.code, lines, (c) => c.label + ' ' + c.snippet);
 
   onStatus('Checking the web for updates and sources…');
   try {
@@ -1239,11 +1272,22 @@ async function analyzeVideo({ url, description = '', transcriptRaw = '', known =
     notesOnSource.push(`The web check didn't finish (${e.message}). Re-analyze to try again.`);
   }
   v.notesOnSource = notesOnSource;
-  v.sourceLabel = `${transcript.length ? 'Transcript' : 'Video'} + web check, ${state.model}`;
+  v.sourceLabel = `${yt ? (lines.length ? 'Transcript' : 'Video') : SOURCE_KINDS[kind].label} + web check, ${state.model}`;
   return v;
 }
 
-function offlineAnalysis(id, meta, transcript, description) {
+async function analyzeVideo({ url, description = '', transcriptRaw = '', known = null }, onStatus) {
+  const id = extractYoutubeId(url);
+  if (!id) throw new Error("That doesn't look like a YouTube link.");
+  onStatus('Looking up the video…');
+  const meta = known?.title ? { title: known.title, author_name: known.channel } : await fetchMeta(id);
+  const duration = known?.lengthSeconds || null;
+  const isShort = (duration && duration <= 180) || !!known?.isShort || /\/shorts\//i.test(url);
+  const lines = transcriptRaw ? parseTranscriptText(transcriptRaw) : [];
+  return analyzeSource({ kind: 'youtube', id, url: `https://www.youtube.com/watch?v=${id}`, title: meta.title, channel: meta.author_name, description, lines, duration, isShort }, onStatus);
+}
+
+function offlineAnalysis(id, meta, transcript, description, extra = {}) {
   const sentences = transcript.flatMap((t) => t.text.split(/(?<=[.!?])\s+/).map((s) => ({ s: s.trim(), t })) ).filter((x) => x.s.length > 40);
   const signal = /\b(key|important|because|therefore|principle|mistake|always|never|remember|crucial|the reason|trick)\b/i;
   const action = /\b(should|need to|must|make sure|avoid|don't|start by|use|try)\b/i;
@@ -1251,7 +1295,7 @@ function offlineAnalysis(id, meta, transcript, description) {
   const top = [...scored].sort((a, b) => b.score - a.score).slice(0, 6).sort((a, b) => a.i - b.i);
   const step = Math.max(1, Math.ceil(transcript.length / 5));
   return normalizeVideo({
-    id, title: meta.title, channel: meta.author_name, analyzedAt: Date.now(), sourceLabel: 'Basic extraction (no AI)',
+    ...extra, id, title: meta.title, channel: meta.author_name, analyzedAt: Date.now(), sourceLabel: 'Basic extraction (no AI)',
     notesOnSource: ['Analyzed without Gemini: insights are sentences picked from the transcript, not a real summary. Add a key in settings for the full study guide.'],
     coreThesis: top[0]?.s || '', summary: top.slice(0, 3).map((x) => x.s).join(' ') || description.slice(0, 400),
     insights: top.map((x, n) => ({ id: 'o' + n, category: 'From transcript', title: x.s.split(/[,.;:]/)[0].slice(0, 80), body: x.s, seconds: x.t.seconds })),
@@ -1265,8 +1309,18 @@ function offlineAnalysis(id, meta, transcript, description) {
 /* ============================== Player ============================== */
 let playerReady = false;
 function playerFrame() { return $('player-wrap').querySelector('iframe'); }
-function loadPlayer(id) {
+function loadPlayer(v) {
   const wrap = $('player-wrap');
+  if (!isYT(v)) {
+    // No video to play: show where the source came from instead.
+    const k = SOURCE_KINDS[kindOf(v)];
+    state.playerTime = null; playerReady = false;
+    wrap.className = 'player srccard';
+    wrap.innerHTML = `<div class="srcbox"><i data-lucide="${k.icon}"></i><b>${esc(k.label)}</b>${v.fileName ? `<span>${esc(v.fileName)}</span>` : ''}${v.url ? `<span>${esc(hostOf(v.url))}</span>` : ''}${v.sourceDate ? `<span>${esc(v.sourceDate)}</span>` : ''}</div>`;
+    return;
+  }
+  const id = v.id;
+  wrap.className = 'player';
   const cur = playerFrame();
   if (cur && cur.dataset.vid === id) return;
   const origin = /^https?:/.test(location.origin) ? `&origin=${encodeURIComponent(location.origin)}` : '';
@@ -1723,15 +1777,27 @@ function renderVideo() {
   $('v-channel').textContent = v.channel;
   $('v-topic').value = v.topic || '';
   $('collections-list').innerHTML = collectionNames().map((c) => `<option value="${esc(c)}"></option>`).join('');
-  $('v-open').href = v.url;
+  applyKindUI(v);
   $('v-kind').innerHTML = [v.isShort ? 'Short' : v.contentType, v.durationSeconds ? fmtTs(v.durationSeconds) : ''].filter(Boolean).map((x) => `<span class="origin video">${esc(x)}</span>`).join(' ');
   $('v-source').innerHTML = v.sourceLabel ? `<span class="origin">${esc(v.sourceLabel)}</span>` : '';
   $('topbar-title').textContent = v.title;
-  $('print-head').innerHTML = `<p>${esc(v.channel)} — ${esc(v.url)}</p>`;
-  loadPlayer(v.id);
+  $('print-head').innerHTML = `<p>${esc(v.channel)}${v.url ? ` — ${esc(v.url)}` : ''}</p>`;
+  loadPlayer(v);
   renderUnderstand(); renderAct(); renderRetain(); renderAsk(); renderTranscript(''); renderNotes(); renderChapters();
   setTab(state.tab); updateTabCounts();
   icons();
+}
+// Labels that change with the kind of source (video, article, document…).
+function applyKindUI(v) {
+  const yt = isYT(v), k = SOURCE_KINDS[kindOf(v)], open = $('v-open');
+  if (v.url) { open.hidden = false; open.href = v.url; open.innerHTML = `<i data-lucide="external-link"></i>${esc(yt ? 'Open on YouTube' : k.open || 'Open original')}`; }
+  else { open.hidden = true; open.removeAttribute('href'); }
+  document.querySelector('.tab[data-tab="transcript"] .tab-lbl').textContent = yt ? 'Transcript' : 'Source';
+  $('panel-transcript').querySelector('h2.sec').textContent = yt ? 'Transcript' : 'Source text';
+  $('t-search').placeholder = yt ? 'Find in transcript' : 'Find in the text';
+  $('ask-h').textContent = `Ask about this ${nounOf(v)}`;
+  $('ask-chip-video').textContent = `This ${nounOf(v)}`;
+  $('note-hint-line').textContent = yt ? 'Pause the video and write. Each note keeps the moment it belongs to.' : 'Write what you want to remember. Notes are kept with this ' + nounOf(v) + '.';
 }
 function updateTabCounts() {
   const v = state.current; if (!v) return;
@@ -1806,19 +1872,19 @@ function renderAct() {
     html.push('</div>');
   }
   if (v.code.length) {
-    html.push(`<h2 class="sec">Code and commands<span class="sec-n">${v.code.length}</span></h2><p class="sec-note">Copied from the video. Check versions before running.</p>`);
+    html.push(`<h2 class="sec">Code and commands<span class="sec-n">${v.code.length}</span></h2><p class="sec-note">Copied from the ${nounOf(v)}. Check versions before running.</p>`);
     v.code.forEach((c, i) => html.push(`<div class="codebox"><div class="codebox-head"><span>${esc(c.label || c.lang)}</span>${tsBtn(c)}<button class="btn btn-sm" data-action="copy-code" data-i="${i}"><i data-lucide="copy"></i>Copy</button></div><pre><code>${esc(c.snippet)}</code></pre></div>`));
   }
   const origins = [...new Set(v.links.map((l) => l.origin))];
   const links = v.links.filter((l) => state.linkFilter === 'all' || l.origin === state.linkFilter);
-  html.push(`<h2 class="sec">Links from the video${v.links.length ? `<span class="sec-n">${v.links.length}</span>` : ''}</h2>`);
-  if (!v.links.length) html.push(`<div class="empty"><strong>No links found</strong>Re-analyze with the video description pasted in to catch everything the creator listed.</div>`);
+  html.push(`<h2 class="sec">Links from the ${nounOf(v)}${v.links.length ? `<span class="sec-n">${v.links.length}</span>` : ''}</h2>`);
+  if (!v.links.length) html.push(`<div class="empty"><strong>No links found</strong>${isYT(v) ? 'Re-analyze with the video description pasted in to catch everything the creator listed.' : 'Only links that appear in the text are listed.'}</div>`);
   else {
     if (origins.length > 1) html.push(`<div class="chips">${[['all', `All ${v.links.length}`], ...origins.map((o) => [o, ORIGIN_LABEL[o]])].map(([k, l]) => `<button class="chip" data-action="link-filter" data-k="${k}" aria-pressed="${state.linkFilter === k}">${esc(l)}</button>`).join('')}</div>`);
     html.push(`<div>${links.map((l) => `<div class="linkrow"><span class="ltype">${esc(l.type)}</span><div style="flex:1;min-width:0"><a class="lt" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.title || hostOf(l.url))}</a><div class="lu">${esc(l.url)}</div>${l.context && l.context !== l.title ? `<p class="small">${esc(l.context)}</p>` : ''}</div>${originBadge(l.origin)}</div>`).join('')}</div>`);
   }
   if (v.caveats.length) {
-    html.push(`<h2 class="sec">What's changed since recording</h2><p class="sec-note">Checked against the web when this video was analyzed.</p><div class="list">`);
+    html.push(`<h2 class="sec">What's changed since recording</h2><p class="sec-note">Checked against the web when this ${nounOf(v)} was analyzed.</p><div class="list">`);
     v.caveats.forEach((c) => html.push(`<div class="row"><div class="row-head"><span class="cat" style="font-weight:600;color:var(--warn)">${esc(c.type)}</span></div><p class="body">${esc(c.text)}</p>${sourcesHtml(c.sources)}</div>`));
     html.push('</div>');
   }
@@ -1982,19 +2048,19 @@ async function ask(q) {
   let reply = { role: 'bot', mode, text: '', sources: [] };
   if (state.apiKey) {
     try {
-      const context = JSON.stringify({ title: v.title, channel: v.channel, coreThesis: v.coreThesis, summary: v.summary, insights: v.insights.map((i) => `[${i.timestamp}] ${i.title}: ${i.body}`), playbook: v.playbook.map((p) => `${p.when ? 'When ' + p.when + ': ' : ''}${p.do}`), code: v.code.map((c) => `[${c.timestamp}] ${c.label}: ${c.snippet}`), links: v.links.map((l) => `${l.title} ${l.url}`), caveats: v.caveats.map((c) => c.text) });
-      const transcript = v.transcript.map((t) => `[${t.timestamp}] ${t.text}`).join('\n').slice(0, 120000);
+      const context = JSON.stringify({ title: v.title, channel: v.channel, coreThesis: v.coreThesis, summary: v.summary, insights: v.insights.map((i) => `${i.timestamp ? `[${i.timestamp}] ` : ''}${i.title}: ${i.body}`), playbook: v.playbook.map((p) => `${p.when ? 'When ' + p.when + ': ' : ''}${p.do}`), code: v.code.map((c) => `${c.timestamp ? `[${c.timestamp}] ` : ''}${c.label}: ${c.snippet}`), links: v.links.map((l) => `${l.title} ${l.url}`), caveats: v.caveats.map((c) => c.text) });
+      const transcript = v.transcript.map((t) => lineText(t)).join('\n').slice(0, 120000);
       const followFmt = ' After the answer, add one final line starting with "Follow-ups:" and then 2 or 3 short questions the learner might ask next, separated by " | ".';
       const format = 'Format in Markdown: start with a direct answer in one or two sentences, then use "### " headings only if the answer has parts, numbered lists for steps, and fenced code blocks with a language tag for every command, config or code. Keep it tight. No preamble.';
       const system = mode === 'web'
-        ? `You help ${audienceFor(v)} on YouTube (the video is described below). Give the most complete, correct and current answer you can. Use Google Search for official documentation, current versions and full step-by-step instructions: the video is context, not a limit. Cite moments from the video as [MM:SS]. Where current practice or versions differ from the video, say so plainly. Don't write URLs in the answer; sources are shown separately. Today is ${todayKey()}. ${format}${followFmt}`
-        : `You answer questions about one YouTube video for ${audienceFor(v)}, using only the video, its transcript and the analysis below. Cite moments as [MM:SS]. If the video doesn't cover something, say so in one sentence and suggest switching to "Video + web"; don't fill gaps from general knowledge. ${format}${followFmt}`;
+        ? `You help ${audienceFor(v)}${isYT(v) ? ' on YouTube' : ''} (the ${nounOf(v)} is described below). Give the most complete, correct and current answer you can. Use Google Search for official documentation, current versions and full step-by-step instructions: the ${nounOf(v)} is context, not a limit. ${isYT(v) ? 'Cite moments from the video as [MM:SS]. ' : ''}Where current practice or versions differ from the ${nounOf(v)}, say so plainly. Don't write URLs in the answer; sources are shown separately. Today is ${todayKey()}. ${format}${followFmt}`
+        : `You answer questions about one ${isYT(v) ? 'YouTube video' : nounOf(v)} for ${audienceFor(v)}, using only the ${nounOf(v)}, its text and the analysis below. ${isYT(v) ? 'Cite moments as [MM:SS]. ' : ''}If the ${nounOf(v)} doesn't cover something, say so in one sentence and suggest switching to "${isYT(v) ? 'Video' : 'Source'} + web"; don't fill gaps from general knowledge. ${format}${followFmt}`;
       const contents = hist.slice(0, -2).slice(-10).map((m) => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.text }] }));
       contents.push({ role: 'user', parts: [{ text: q }] });
-      const sysText = `${system}\n\nVideo analysis: ${context}${transcript ? `\n\nTranscript:\n${transcript}` : ''}`;
+      const sysText = `${system}\n\n${isYT(v) ? 'Video' : 'Source'} analysis: ${context}${transcript ? `\n\nTranscript:\n${transcript}` : ''}`;
       const body = { systemInstruction: { parts: [{ text: sysText }] }, contents, generationConfig: { temperature: 0.3 } };
       if (mode === 'web') body.tools = [{ google_search: {} }];
-      if (!v.transcript.length) body.contents[0].parts.unshift({ file_data: { file_uri: v.url } });
+      if (!v.transcript.length && isYT(v)) body.contents[0].parts.unshift({ file_data: { file_uri: v.url } });
       const r = await gemini(body);
       const split = splitFollowups(r.text.trim());
       reply.text = split.text || 'Gemini returned an empty answer. Try rephrasing.';
@@ -2011,14 +2077,14 @@ async function ask(q) {
 }
 function offlineAnswer(v, q) {
   const words = q.toLowerCase().split(/\W+/).filter((w) => w.length > 3);
-  const pool = [...v.insights.map((i) => ({ t: `${i.timestamp ? `[${i.timestamp}] ` : ''}${i.title}: ${i.body}` })), ...v.playbook.map((p) => ({ t: p.do })), ...v.transcript.map((t) => ({ t: `[${t.timestamp}] ${t.text}` }))];
+  const pool = [...v.insights.map((i) => ({ t: `${i.timestamp ? `[${i.timestamp}] ` : ''}${i.title}: ${i.body}` })), ...v.playbook.map((p) => ({ t: p.do })), ...v.transcript.map((t) => ({ t: lineText(t) }))];
   const hits = pool.map((p) => ({ ...p, n: words.filter((w) => p.t.toLowerCase().includes(w)).length })).filter((p) => p.n).sort((a, b) => b.n - a.n).slice(0, 3);
   return hits.length ? hits.map((h) => h.t).join('\n\n') : `Nothing in the analysis matches that. The core idea: ${v.coreThesis}`;
 }
 
 function renderTranscript(query) {
   const v = state.current, q = query.trim().toLowerCase();
-  if (!v.transcript.length) { $('t-body').innerHTML = '<div class="empty"><strong>No transcript attached</strong>Re-analyze with a transcript to search it here and get exact timestamps.</div>'; $('t-search').hidden = true; return; }
+  if (!v.transcript.length) { $('t-body').innerHTML = `<div class="empty"><strong>No ${isYT(v) ? 'transcript' : 'text'} attached</strong>${isYT(v) ? 'Re-analyze with a transcript to search it here and get exact timestamps.' : 'Nothing to search here.'}</div>`; $('t-search').hidden = true; return; }
   $('t-search').hidden = false;
   const rows = q ? v.transcript.filter((t) => t.text.toLowerCase().includes(q)) : v.transcript;
   const mark = (t) => (q ? esc(t).replace(new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), (m) => `<mark>${m}</mark>`) : esc(t));
@@ -2053,11 +2119,11 @@ function searchHit(v, q) {
 function libItemHtml(v, why) {
   return `<div class="libitem ${state.view === 'video' && state.current?.id === v.id ? 'active' : ''}">
       ${state.compareMode ? `<input type="checkbox" data-action="compare-pick" data-vid="${esc(v.id)}" ${state.compareSel.has(v.id) ? 'checked' : ''} aria-label="Select ${esc(v.title)} to compare" />` : ''}
-      <button class="lib-open" data-action="open-video" data-vid="${esc(v.id)}"><img class="thumb" src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt="" loading="lazy" onerror="this.style.visibility='hidden'" /><span class="lib-text"><span class="t">${esc(v.title)}</span><span class="s">${esc(why || [v.isShort ? 'Short' : state.libGroup === 'type' ? '' : v.contentType, state.libGroup === 'collection' ? '' : v.topic, v.channel].filter(Boolean).join(', '))}</span></span></button>
+      <button class="lib-open" data-action="open-video" data-vid="${esc(v.id)}">${isYT(v) ? `<img class="thumb" src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt="" loading="lazy" onerror="this.style.visibility='hidden'" />` : `<span class="thumb ico"><i data-lucide="${SOURCE_KINDS[kindOf(v)].icon}"></i></span>`}<span class="lib-text"><span class="t">${esc(v.title)}</span><span class="s">${esc(why || [v.isShort ? 'Short' : state.libGroup === 'type' ? '' : v.contentType, state.libGroup === 'collection' ? '' : v.topic, v.channel].filter(Boolean).join(', '))}</span></span></button>
       ${state.compareMode ? '' : `<button class="lib-del" data-action="delete-video" data-vid="${esc(v.id)}" aria-label="Delete ${esc(v.title)}" title="Delete"><i data-lucide="trash-2"></i></button>`}
     </div>`;
 }
-const TYPE_GROUP = { Tutorial: 'Tutorials', Talk: 'Talks', Podcast: 'Podcasts', Interview: 'Interviews', Explainer: 'Explainers', Review: 'Reviews', News: 'News', 'Short tip': 'Shorts', Other: 'Other' };
+const TYPE_GROUP = { Tutorial: 'Tutorials', Talk: 'Talks', Podcast: 'Podcasts', Interview: 'Interviews', Explainer: 'Explainers', Review: 'Reviews', News: 'News', 'Short tip': 'Shorts', Article: 'Articles', Documentation: 'Docs', Paper: 'Papers', Notes: 'Notes', Other: 'Other' };
 function groupOf(v) {
   if (state.libGroup === 'type') return v.isShort ? 'Shorts' : TYPE_GROUP[v.contentType] || 'Not classified';
   return v.topic || 'Unsorted';
@@ -2071,7 +2137,7 @@ function renderLibrary() {
   const q = $('lib-search').value.trim().toLowerCase();
   const items = state.library.map((v) => ({ v, hit: searchHit(v, q) })).filter((x) => x.hit.ok);
   $('lib-label').textContent = q ? `${items.length} of ${state.library.length} match` : 'Library';
-  $('lib-label').title = `${state.library.length} videos`;
+  $('lib-label').title = `${state.library.length} items`;
   $('lib-group').value = state.libGroup;
   let html;
   if (q || state.libGroup === 'recent') html = items.map(({ v, hit }) => libItemHtml(v, hit.why)).join('');
@@ -2088,7 +2154,7 @@ function renderLibrary() {
       </div>`;
     }).join('');
   }
-  $('lib-list').innerHTML = html || `<p class="sec-note" style="padding:8px 10px">${q ? 'Nothing matches.' : 'No videos yet.'}</p>`;
+  $('lib-list').innerHTML = html || `<p class="sec-note" style="padding:8px 10px">${q ? 'Nothing matches.' : 'Nothing here yet.'}</p>`;
   $('compare-bar').hidden = !state.compareMode;
   $('btn-compare').textContent = state.compareMode ? 'Done' : 'Select';
   $('btn-run-compare').disabled = $('btn-run-combine').disabled = state.compareSel.size < 2;
@@ -2151,8 +2217,8 @@ async function runCompare() {
 /* ============================== Export ============================== */
 function toMarkdown(v) {
   const checks = state.checks[v.id] || {}, notes = (state.notes[v.id] || []).slice().sort((a, b) => a.seconds - b.seconds);
-  const at = (x) => (x.timestamp ? `[${x.timestamp}](${v.url}&t=${x.seconds}s) ` : '');
-  const L = [`# ${v.title}`, '', `${v.channel} — ${v.url}`, '', `> ${v.coreThesis}`, '', v.summary];
+  const at = (x) => (x.timestamp && isYT(v) ? `[${x.timestamp}](${v.url}&t=${x.seconds}s) ` : '');
+  const L = [`# ${v.title}`, '', [v.channel, v.url].filter(Boolean).join(' — '), '', `> ${v.coreThesis}`, '', v.summary];
   if (v.shifts.length) L.push('', '## What changes', ...v.shifts.map((s) => `- ~~${s.before}~~ → ${s.after}`));
   if (v.insights.length) L.push('', '## Key insights', ...v.insights.map((i) => `- ${at(i)}**${i.title}** ${i.body}`));
   if (v.playbook.length) L.push('', '## Playbook', ...v.playbook.map((p) => `- [${checks[p.id] ? 'x' : ' '}] ${p.when ? `*When ${p.when.replace(/^when\s+/i, '')}:* ` : ''}${p.do}`));
@@ -2170,11 +2236,11 @@ function doExport(kind) {
   if (kind === 'copy-md') copyText(toMarkdown(v), 'Markdown copied');
   else if (kind === 'md') download(`${slug}.md`, toMarkdown(v), 'text/markdown');
   else if (kind === 'obsidian') {
-    const fm = ['---', `title: "${v.title.replace(/"/g, '\\"')}"`, `source: ${v.url}`, `channel: "${v.channel.replace(/"/g, '\\"')}"`, `tags: [youtube, ${(v.topic || 'notes').toLowerCase().replace(/[^a-z0-9]+/g, '-')}]`, `analyzed: ${new Date(v.analyzedAt || Date.now()).toISOString().slice(0, 10)}`, '---', ''].join('\n');
+    const fm = ['---', `title: "${v.title.replace(/"/g, '\\"')}"`, `source: ${v.url || v.fileName || SOURCE_KINDS[kindOf(v)].label}`, `channel: "${v.channel.replace(/"/g, '\\"')}"`, `tags: [${isYT(v) ? 'youtube' : kindOf(v)}, ${(v.topic || 'notes').toLowerCase().replace(/[^a-z0-9]+/g, '-')}]`, `analyzed: ${new Date(v.analyzedAt || Date.now()).toISOString().slice(0, 10)}`, '---', ''].join('\n');
     download(`${slug}.md`, fm + toMarkdown(v), 'text/markdown');
   } else if (kind === 'anki') {
     const q = (s) => `"${String(s).replace(/"/g, '""')}"`;
-    download(`${slug}-anki.csv`, ['#separator:comma', '#columns:Front,Back,Tags', ...v.flashcards.map((c) => [q(c.q), q(c.a + (c.timestamp ? ` (${v.url}&t=${c.seconds}s)` : '')), q('annotated ' + slug)].join(','))].join('\n'), 'text/csv');
+    download(`${slug}-anki.csv`, ['#separator:comma', '#columns:Front,Back,Tags', ...v.flashcards.map((c) => [q(c.q), q(c.a + (c.timestamp && isYT(v) ? ` (${v.url}&t=${c.seconds}s)` : '')), q('annotated ' + slug)].join(','))].join('\n'), 'text/csv');
   } else if (kind === 'json') download(`${slug}.json`, JSON.stringify(v, null, 2), 'application/json');
   else if (kind === 'print') { document.querySelectorAll('.panel').forEach((p) => (p.hidden = false)); setTimeout(() => { window.print(); setTab(state.tab); }, 50); }
 }
@@ -2185,7 +2251,7 @@ function openAnalyze(url = '', reuse = null, handoff = null) {
   $('a-url').value = url; $('a-status').textContent = ''; $('a-status').className = 'status';
   state.pendingKnown = handoff || (reuse ? { id: reuse.id, title: reuse.title, channel: reuse.channel, lengthSeconds: reuse.durationSeconds, isShort: reuse.isShort } : null);
   $('a-desc').value = handoff?.description || ''; $('a-file').value = '';
-  $('a-transcript').value = handoff?.transcript || (reuse ? reuse.transcript.map((t) => `[${t.timestamp}] ${t.text}`).join('\n') : '');
+  $('a-transcript').value = handoff?.transcript || (reuse ? reuse.transcript.map((t) => lineText(t)).join('\n') : '');
   const got = handoff ? [handoff.description && 'description', handoff.transcript && 'transcript'].filter(Boolean) : [];
   $('a-handoff').hidden = !handoff;
   $('a-handoff').textContent = got.length ? `The extension brought in the ${got.join(' and ')}.` : "The extension couldn't read the description or transcript. Paste them below if you have them.";
@@ -2286,7 +2352,7 @@ function combineLocal(sel) {
   const links = []; const lk = new Set();
   sel.forEach((v) => v.links.forEach((l) => { const k = urlKey(l.url); if (!lk.has(k)) { lk.add(k); links.push(l); } }));
   if (links.length) L.push('', '## Links', ...links.map((l) => `- [${l.title || hostOf(l.url)}](${l.url})`));
-  L.push('', '## Sources', ...sel.map((v) => `- [${v.title}](${v.url})`));
+  L.push('', '## Sources', ...sel.map((v) => (v.url ? `- [${v.title}](${v.url})` : `- ${v.title}`)));
   return L.join('\n');
 }
 async function runCombine() {
@@ -2561,7 +2627,7 @@ $('settings-form').addEventListener('submit', (e) => {
 });
 $('note-text').addEventListener('focus', () => {
   if (state.playerTime != null && !$('note-time').dataset.manual) { $('note-time').value = fmtTs(state.playerTime); $('note-time-hint').textContent = 'From the player'; }
-  else if (state.playerTime == null) $('note-time-hint').textContent = 'Play the video to fill this in';
+  else if (state.playerTime == null) $('note-time-hint').textContent = state.current && !isYT(state.current) ? '' : 'Play the video to fill this in';
 });
 $('note-time').addEventListener('input', () => { $('note-time').dataset.manual = '1'; $('note-time-hint').textContent = ''; });
 $('note-form').addEventListener('submit', (e) => {

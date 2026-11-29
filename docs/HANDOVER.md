@@ -100,6 +100,14 @@ flashcards[{q,a,timestamp,seconds}], quiz[{q,options[],answer,explain}]`
 
 SRS records are keyed `${videoId}:${hash(question)}`, so re-analysing a video keeps review history for any card whose question is unchanged.
 
+## Sources (v2.1)
+Every input becomes one video-shaped record, so Understand, Act, Retain and Ask work on all of them unchanged.
+- **`kind`:** `youtube` (default, also for records saved before this field existed), `text`, `pdf`, `web`, `audio`. `SOURCE_KINDS` holds the label, noun ("video", "article", "document"…) and icon for each; `kindOf`, `isYT` and `nounOf` are the helpers.
+- **Extra fields:** `sourceDate` (when it was published or written, passed to the web check), `fileName`. For non-YouTube sources `url` is the original address or empty, and `id` is `s-` plus a hash.
+- **Text lives in `transcript[]`**, one entry per paragraph, with empty `timestamp` and null `seconds`. The Transcript tab is labelled **Source** for these, the player becomes a small source card, and chapters are dropped.
+- **Pipeline:** `analyzeSource(src, onStatus)` is the single path (extraction pass, post-processing, web check). `analyzeVideo` only looks up YouTube metadata and calls it. `src.parts` can carry extra Gemini parts (for example a PDF) in place of the transcript.
+- **Content types** added: Article, Documentation, Paper, Notes.
+
 ## Next milestones
 1. Thin backend (Cloudflare Worker or Supabase Edge Function): transcript and description auto-fetch, Gemini calls server-side, cache the neutral analysis per video ID, HEAD-check links.
 2. Auth and sync (Supabase), then public share pages `/s/{slug}`, then Stripe.
