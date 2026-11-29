@@ -102,11 +102,40 @@ SRS records are keyed `${videoId}:${hash(question)}`, so re-analysing a video ke
 
 ## Sources (v2.1)
 Every input becomes one video-shaped record, so Understand, Act, Retain and Ask work on all of them unchanged.
-- **`kind`:** `youtube` (default, also for records saved before this field existed), `text`, `pdf`, `web`, `audio`. `SOURCE_KINDS` holds the label, noun ("video", "article", "document"…) and icon for each; `kindOf`, `isYT` and `nounOf` are the helpers.
+- **`kind`:** `youtube` (default, also for records saved before this field existed), `text` (pasted), `file` (uploaded: PDF, .txt, .md, .html, .csv), `web`, `audio` (a recording). `SOURCE_KINDS` holds the label, noun ("video", "article", "document"…) and icon for each; `kindOf`, `isYT` and `nounOf` are the helpers.
 - **Extra fields:** `sourceDate` (when it was published or written, passed to the web check), `fileName`. For non-YouTube sources `url` is the original address or empty, and `id` is `s-` plus a hash.
 - **Text lives in `transcript[]`**, one entry per paragraph, with empty `timestamp` and null `seconds`. The Transcript tab is labelled **Source** for these, the player becomes a small source card, and chapters are dropped.
 - **Pipeline:** `analyzeSource(src, onStatus)` is the single path (extraction pass, post-processing, web check). `analyzeVideo` only looks up YouTube metadata and calls it. `src.parts` can carry extra Gemini parts (for example a PDF) in place of the transcript.
 - **Content types** added: Article, Documentation, Paper, Notes.
+
+## Adding a source by hand
+The **Add a source** dialog has up to four modes: YouTube (the original form), **Paste text**, **Upload a file** and **Web link**. All but YouTube share optional Title and Date fields (and Original link, except Web link, which has its own address box).
+- **Text and files:** `parsePlainText` splits on blank lines and keeps line breaks inside a paragraph so code survives. HTML files go through `htmlToText` (scripts, styles and navigation removed). The title comes from the field, then the PDF metadata or HTML `<title>`, then the first line, then the file name.
+- **PDFs:** text is extracted in the browser with pdf.js (3.11.174 from cdnjs, loaded on first use; its worker is fetched as a blob because it is cross-origin). If there is no usable text layer (a scan), or pdf.js can't load, the PDF is sent to Gemini as `inline_data` (14 MB limit, needs a key). In that case `transcript[]` is empty, so quotes aren't verified and the Source tab has nothing to search; a note on the record says so.
+- **Re-analyze** a stored non-video source reopens the dialog with its text filled in (`reanalyzeStored`) and replaces the record. A scan-only PDF asks for the file again.
+- Not supported: .docx (save as PDF or paste the text).
+
+## Web links and the page reader
+Browsers can't fetch other sites' pages, so web links go through `worker/index.js`, a single-file Cloudflare Worker (setup in `worker/README.md`).
+- **Hidden until set up:** the **Web link** option only appears once an address is saved in Settings (`td_reader_url`, plus `td_reader_token` if the Worker has `ACCESS_TOKEN`).
+- **Flow:** `analyzeWeb` calls `GET {reader}/fetch?url=…`, splits the returned text with `parsePlainText`, and runs `analyzeSource` with `kind: 'web'`, the final URL (after redirects), the page's own date unless you typed one, and `channel` set to "author, site". The record id is a hash of the normalised URL, so adding the same page again replaces it.
+- **Re-analyze** a web source fetches the page again, which is how "what's changed since" picks up edits.
+- Pasting a non-YouTube link into the YouTube box switches to Web link mode (or explains how to enable it).
+- **Extraction:** prefers `<article>`, then `<main>`, then the whole body; drops nav, footer, aside, forms and scripts; keeps `<pre>` indentation; reads title, author and date from the page's metadata and JSON-LD. If too little text survives, it retries with looser filtering before giving up (the app then says to paste the text).
+- **Safety:** http(s) on ports 80/443 only; localhost, private names, IP addresses and links with credentials are refused, including after each redirect; PDFs, non-text types and pages over 3 MB are refused or cut; CORS is limited to `ALLOWED_ORIGINS` plus localhost.
+- Notes on non-video sources don't carry a timestamp, and the Chapters list and note time box are hidden.
+
+## Audio and tab recording
+For pages with no transcript (Rumble, Instagram, Facebook…), the extension records the tab's sound and the app has Gemini transcribe it.
+- **App:** audio files go through **Upload a file** (.mp3, .m4a, .wav, .ogg, .flac, .webm; up to 14 MB, the most that fits in one Gemini request). `transcribeAudio` sends the audio as `inline_data` with a prompt that returns `[MM:SS] text` lines, which `parseTranscriptText` turns into a normal timestamped transcript. Everything after that is the usual pipeline with `kind: 'audio'`.
+- **Unverified format assumption:** Chrome records WebM/Opus, and Gemini's documented audio formats are WAV, MP3, AIFF, AAC, OGG and FLAC. The app sends the file as it is; if Gemini rejects the format, `toWav` decodes it in the browser and retries as 16 kHz mono WAV. That fallback only works for clips up to about 7 minutes, so if WebM turns out not to be accepted, longer recordings need a different route (for example recording as MP4/AAC, or the Gemini Files API).
+- **No audio player:** the audio isn't kept, so timestamps on a recording are plain labels rather than seek buttons (`tsBtn` renders a `<span>` when the source isn't a YouTube video), and chapters are dropped.
+- **Notes** on a recording have no time, as with other non-video sources.
+- **Extension (1.4.0):** the popup has a **Record a tab** section. Starting it needs the click in the popup (a Chrome rule), then `background.js` creates a hidden offscreen page (`offscreen.js`) that holds the tab's audio stream and records it with `MediaRecorder` at 32 kbps (about 14 MB an hour), playing the sound back so the tab isn't silenced. Stopping stores the file in the extension's own IndexedDB (`recdb.js`; only the latest recording is kept) and opens the app at `#rec=<id>`. If the tab closes, what was recorded so far is kept.
+- **Hand-off:** the app asks for the recording with a `window.postMessage` (`want-rec`, retried for 10 seconds); `bridge.js`, a content script on the app's address, fetches it from the background worker (which only answers pages under `APP_BASE`) and posts it back with the audio as a transferable `ArrayBuffer`. With a key the analysis starts straight away; without one Settings opens and saving the key starts it.
+- The popup can also **Save audio file** (a copy of the recording) and **Discard** it.
+- Needs Chrome 116 or later. The new permissions (`tabCapture`, `offscreen`) mean the extension has to be reloaded on `chrome://extensions` after updating.
+- **Keep in sync:** `APP_BASE` in `content.js`, `popup.js` and `background.js`, and the `bridge.js` match in `manifest.json`.
 
 ## Next milestones
 1. Thin backend (Cloudflare Worker or Supabase Edge Function): transcript and description auto-fetch, Gemini calls server-side, cache the neutral analysis per video ID, HEAD-check links.
