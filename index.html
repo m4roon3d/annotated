@@ -301,6 +301,9 @@ dialog::backdrop { background: rgba(15, 20, 28, 0.5); }
 .dlg-body { padding: 16px 22px 22px; display: flex; flex-direction: column; gap: 14px; }
 label.f { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; }
 label.f small { font-weight: 400; color: var(--muted); }
+.dlg-stack { display: flex; flex-direction: column; gap: 14px; }
+.dlg-stack[hidden] { display: none; }
+.tline span { white-space: pre-wrap; }
 .dlg-foot { display: flex; justify-content: flex-end; gap: 8px; align-items: center; }
 .status { font-size: 14px; color: var(--muted); display: flex; align-items: center; gap: 8px; min-height: 20px; }
 .spin { width: 14px; height: 14px; border: 2px solid var(--rule); border-top-color: var(--ink); border-radius: 50%; animation: spin 0.8s linear infinite; }
@@ -446,7 +449,7 @@ dialog[open]::backdrop { animation: fadeIn 0.2s ease-out; }
       <button class="btn btn-quiet btn-icon" data-action="toggle-rail" aria-label="Hide library" title="Hide library ( [ )"><i data-lucide="panel-left-close"></i></button>
     </div>
     <div class="rail-block">
-      <button class="btn btn-primary wide" data-action="open-analyze"><i data-lucide="plus"></i>Analyze a video</button>
+      <button class="btn btn-primary wide" data-action="open-analyze"><i data-lucide="plus"></i>Add a source</button>
     </div>
     <div class="rail-block">
       <button class="navitem" id="nav-today" data-action="show-today"><i data-lucide="calendar-check"></i>Today's review<span class="count zero" id="due-count">0</span></button>
@@ -486,7 +489,7 @@ dialog[open]::backdrop { animation: fadeIn 0.2s ease-out; }
       <span style="flex:1"></span>
       <button class="btn btn-quiet btn-icon" data-action="open-palette" aria-label="Search and commands" title="Search and commands (Ctrl+K)"><i data-lucide="search"></i></button>
       <button class="btn btn-quiet btn-icon" id="btn-side" data-action="toggle-side" aria-label="Hide player and notes" title="Player and notes ( ] )"><i data-lucide="panel-right"></i></button>
-      <button class="btn btn-sm btn-primary only-mobile" data-action="open-analyze"><i data-lucide="plus"></i>Analyze</button>
+      <button class="btn btn-sm btn-primary only-mobile" data-action="open-analyze"><i data-lucide="plus"></i>Add</button>
     </div>
 
     <!-- Today view -->
@@ -563,8 +566,8 @@ dialog[open]::backdrop { animation: fadeIn 0.2s ease-out; }
     <!-- Empty state -->
     <div class="col" id="empty-view" hidden>
       <h1 class="vh-title">Turn a tutorial into something you keep</h1>
-      <p class="prose">Paste a YouTube link. You'll get the core idea, what to do differently, every link and command from the video, and flashcards that come back for review.</p>
-      <button class="btn btn-primary" data-action="open-analyze"><i data-lucide="plus"></i>Analyze a video</button>
+      <p class="prose">Paste a YouTube link, an article, or upload a PDF. You'll get the core idea, what to do differently, every link and command, and flashcards that come back for review.</p>
+      <button class="btn btn-primary" data-action="open-analyze"><i data-lucide="plus"></i>Add a source</button>
     </div>
   </main>
 
@@ -596,19 +599,47 @@ dialog[open]::backdrop { animation: fadeIn 0.2s ease-out; }
 <!-- Analyze dialog -->
 <dialog id="dlg-analyze">
   <form method="dialog" id="analyze-form">
-    <div class="dlg-head"><h2>Analyze a video</h2><button type="button" class="btn btn-quiet btn-sm" data-action="close-dialog" aria-label="Close"><i data-lucide="x"></i></button></div>
+    <div class="dlg-head"><h2>Add a source</h2><button type="button" class="btn btn-quiet btn-sm" data-action="close-dialog" aria-label="Close"><i data-lucide="x"></i></button></div>
     <div class="dlg-body">
-      <label class="f">YouTube link
-        <input class="input" id="a-url" required placeholder="https://www.youtube.com/watch?v=…" autocomplete="off" />
-      </label>
-      <p class="sec-note" id="a-handoff" hidden style="margin:0"></p>
-      <label class="f">Video description <small>Optional. Paste it to catch every link the creator listed.</small>
-        <textarea class="input" id="a-desc" rows="3"></textarea>
-      </label>
-      <label class="f">Transcript <small>Optional. With a transcript, quotes are checked word for word and timestamps are exact. Paste text or load .txt, .srt or .vtt.</small>
-        <textarea class="input" id="a-transcript" rows="3"></textarea>
-        <input type="file" id="a-file" accept=".txt,.srt,.vtt" style="font-size:13px;font-weight:400" />
-      </label>
+      <div class="askmode" id="a-modes" role="group" aria-label="Kind of source" style="margin:0">
+        <button type="button" class="chip" data-action="a-mode" data-mode="youtube">YouTube</button>
+        <button type="button" class="chip" data-action="a-mode" data-mode="text">Paste text</button>
+        <button type="button" class="chip" data-action="a-mode" data-mode="file">Upload a file</button>
+      </div>
+      <div class="dlg-stack" id="a-yt">
+        <label class="f">YouTube link
+          <input class="input" id="a-url" required placeholder="https://www.youtube.com/watch?v=…" autocomplete="off" />
+        </label>
+        <p class="sec-note" id="a-handoff" hidden style="margin:0"></p>
+        <label class="f">Video description <small>Optional. Paste it to catch every link the creator listed.</small>
+          <textarea class="input" id="a-desc" rows="3"></textarea>
+        </label>
+        <label class="f">Transcript <small>Optional. With a transcript, quotes are checked word for word and timestamps are exact. Paste text or load .txt, .srt or .vtt.</small>
+          <textarea class="input" id="a-transcript" rows="3"></textarea>
+          <input type="file" id="a-file" accept=".txt,.srt,.vtt" style="font-size:13px;font-weight:400" />
+        </label>
+      </div>
+      <div class="dlg-stack" id="a-text" hidden>
+        <label class="f">Text <small>An article, docs page, paper, meeting notes: anything you want a study guide from.</small>
+          <textarea class="input" id="a-t-body" rows="8"></textarea>
+        </label>
+      </div>
+      <div class="dlg-stack" id="a-filebox" hidden>
+        <label class="f">File <small>PDF, .txt, .md, .html or .csv, up to 30 MB. Scanned PDFs are read by Gemini and need a key.</small>
+          <input type="file" id="a-doc" accept=".pdf,.txt,.md,.markdown,.html,.htm,.csv" style="font-size:13px;font-weight:400" />
+        </label>
+      </div>
+      <div class="dlg-stack" id="a-meta" hidden>
+        <label class="f">Title <small>Optional. Taken from the file or the first line if empty.</small>
+          <input class="input" id="a-t-title" autocomplete="off" />
+        </label>
+        <label class="f">Original link <small>Optional. Adds an "Open original" button and gives the web check an address.</small>
+          <input class="input" id="a-t-link" type="url" placeholder="https://…" autocomplete="off" />
+        </label>
+        <label class="f">Date <small>Optional. When it was published or written. The web check uses it to find what has changed since.</small>
+          <input class="input" id="a-t-date" type="date" />
+        </label>
+      </div>
       <div class="status" id="a-status" role="status" aria-live="polite"></div>
       <div class="dlg-foot">
         <button type="button" class="btn" data-action="close-dialog">Cancel</button>
@@ -2245,9 +2276,135 @@ function doExport(kind) {
   else if (kind === 'print') { document.querySelectorAll('.panel').forEach((p) => (p.hidden = false)); setTimeout(() => { window.print(); setTab(state.tab); }, 50); }
 }
 
+/* ============================== Reading text and files ============================== */
+// Split plain text into paragraphs (blank-line separated), keeping line breaks inside a paragraph so code survives.
+function parsePlainText(raw) {
+  const text = String(raw || '').replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ').replace(/[ \t]+\n/g, '\n');
+  const out = [];
+  for (const para of text.split(/\n\s*\n+/)) {
+    let p = para.trim();
+    while (p.length > 1800) {
+      let cut = p.lastIndexOf('\n', 1800);
+      if (cut < 600) cut = Math.max(p.lastIndexOf('. ', 1800) + 1, p.lastIndexOf(' ', 1800));
+      if (cut < 600) cut = 1800;
+      out.push({ timestamp: '', seconds: null, text: p.slice(0, cut).trim() });
+      p = p.slice(cut).trim();
+    }
+    if (p) out.push({ timestamp: '', seconds: null, text: p });
+  }
+  return out;
+}
+function htmlToText(html) {
+  const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+  doc.querySelectorAll('script,style,noscript,svg,nav,footer,form').forEach((n) => n.remove());
+  doc.querySelectorAll('br').forEach((n) => n.replaceWith('\n'));
+  doc.querySelectorAll('p,div,li,h1,h2,h3,h4,h5,h6,tr,pre,blockquote,section,article').forEach((n) => n.append('\n\n'));
+  return { title: (doc.title || '').trim(), text: (doc.body?.textContent || '').replace(/\n{3,}/g, '\n\n') };
+}
+function deriveTitle(text, fileName) {
+  const first = String(text || '').split(/\n/).map((l) => l.replace(/^[\s#>*\-]+/, '').trim()).find((l) => l.length > 3);
+  if (first && first.length <= 100) return first;
+  if (fileName) return fileName.replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ').trim();
+  return first ? first.slice(0, 90).trim() + '…' : '';
+}
+const PDFJS_BASE = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+let pdfjsPromise = null;
+function loadPdfJs() {
+  pdfjsPromise ||= new Promise((resolve, reject) => {
+    if (window.pdfjsLib) return resolve(window.pdfjsLib);
+    const sc = document.createElement('script');
+    sc.src = PDFJS_BASE + 'pdf.min.js';
+    sc.onload = async () => {
+      try {
+        // A worker from another origin can't be started directly, so load it as a blob.
+        const code = await (await fetch(PDFJS_BASE + 'pdf.worker.min.js')).blob();
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(code);
+        resolve(window.pdfjsLib);
+      } catch (e) { pdfjsPromise = null; reject(e); }
+    };
+    sc.onerror = () => { pdfjsPromise = null; reject(new Error('The PDF reader did not load.')); };
+    document.head.appendChild(sc);
+  });
+  return pdfjsPromise;
+}
+async function pdfToText(file) {
+  const lib = await loadPdfJs();
+  const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  const last = Math.min(doc.numPages, 400), pages = [];
+  for (let n = 1; n <= last; n++) {
+    const tc = await (await doc.getPage(n)).getTextContent();
+    pages.push(tc.items.map((it) => it.str + (it.hasEOL ? '\n' : '')).join(''));
+  }
+  const meta = await doc.getMetadata().catch(() => null);
+  const mt = str(meta?.info?.Title, 150); // metadata titles are often junk, so only keep ones that look written by a person
+  return { text: pages.join('\n\n'), title: mt.length > 4 && !/^(untitled|about:blank|microsoft word|powerpoint|document\d*)|\.(docx?|pptx?|pdf|tex|indd|odt)$/i.test(mt) ? mt : '', pages: doc.numPages, truncated: doc.numPages > last };
+}
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(',')[1] || '');
+    r.onerror = () => reject(new Error("Couldn't read that file."));
+    r.readAsDataURL(file);
+  });
+}
+const readFileText = (file) => new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(String(r.result)); r.onerror = () => reject(new Error("Couldn't read that file.")); r.readAsText(file); });
+
+// Pasted text or an uploaded file, turned into a source and analyzed.
+async function analyzeUpload(setStatus) {
+  const reuse = state.reuseSource;
+  const linkRaw = $('a-t-link').value.trim(), link = linkRaw ? safeUrl(linkRaw) : '';
+  if (linkRaw && !link) throw new Error("That link doesn't look like a web address.");
+  const date = $('a-t-date').value || '';
+  let kind = 'text', text = '', fileName = reuse?.fileName || '', titleGuess = '', parts = null; const notes = [];
+  if (state.srcMode === 'text') {
+    text = $('a-t-body').value;
+    if (text.trim().length < 80) throw new Error('Paste at least a few sentences to work from.');
+    if (reuse && reuse.kind === 'file') kind = 'file';
+  } else {
+    const f = $('a-doc').files[0];
+    if (!f) throw new Error('Choose a file first.');
+    if (f.size > 30 * 1024 * 1024) throw new Error('That file is over 30 MB. Paste the part you need instead.');
+    kind = 'file'; fileName = f.name;
+    const ext = (f.name.split('.').pop() || '').toLowerCase();
+    if (ext === 'pdf' || f.type === 'application/pdf') {
+      setStatus('Reading the PDF…');
+      let got = null;
+      try { got = await pdfToText(f); } catch {}
+      if (got && got.text.replace(/\s/g, '').length > 80) {
+        text = got.text; titleGuess = got.title;
+        if (got.truncated) notes.push('Only the first 400 pages of the PDF were read.');
+      } else {
+        if (!state.apiKey) throw new Error("Couldn't read text from this PDF here. It may be a scan: add a Gemini key in settings and try again.");
+        if (f.size > 14 * 1024 * 1024) throw new Error('This PDF has no readable text layer and is too big to send to Gemini (14 MB limit).');
+        setStatus('Sending the PDF to Gemini…');
+        parts = [{ inline_data: { mime_type: 'application/pdf', data: await fileToBase64(f) } }];
+        notes.push('Gemini read the PDF directly because no text could be extracted here. Quotes are not checked word for word, and the Source tab has nothing to search.');
+      }
+    } else if (/^(html?)$/.test(ext)) {
+      const h = htmlToText(await readFileText(f)); text = h.text; titleGuess = h.title;
+    } else {
+      text = await readFileText(f);
+    }
+    if (!parts && text.trim().length < 80) throw new Error("There's not enough text in that file to analyze.");
+  }
+  const lines = text ? parsePlainText(text) : [];
+  const title = $('a-t-title').value.trim() || reuse?.title || titleGuess || deriveTitle(text, fileName) || 'Untitled';
+  const id = reuse?.id || 's-' + hash(title + '|' + (text ? text.slice(0, 3000) + text.length : fileName));
+  return analyzeSource({ kind, id, url: link, title, channel: link ? hostOf(link) : '', sourceDate: date, fileName, lines, parts, notes }, setStatus);
+}
+function setAnalyzeMode(mode) {
+  state.srcMode = mode;
+  document.querySelectorAll('#a-modes .chip').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
+  $('a-yt').hidden = mode !== 'youtube'; $('a-text').hidden = mode !== 'text'; $('a-filebox').hidden = mode !== 'file'; $('a-meta').hidden = mode === 'youtube';
+  $('a-url').required = mode === 'youtube';
+}
+
 /* ============================== Analyze flow ============================== */
 let pendingAutoRun = false;
 function openAnalyze(url = '', reuse = null, handoff = null) {
+  state.reuseSource = null; setAnalyzeMode('youtube');
+  ['a-t-body', 'a-t-title', 'a-t-link', 'a-t-date'].forEach((id) => { $(id).value = ''; });
+  $('a-doc').value = '';
   $('a-url').value = url; $('a-status').textContent = ''; $('a-status').className = 'status';
   state.pendingKnown = handoff || (reuse ? { id: reuse.id, title: reuse.title, channel: reuse.channel, lengthSeconds: reuse.durationSeconds, isShort: reuse.isShort } : null);
   $('a-desc').value = handoff?.description || ''; $('a-file').value = '';
@@ -2258,15 +2415,27 @@ function openAnalyze(url = '', reuse = null, handoff = null) {
   $('dlg-analyze').showModal();
   if (!url) $('a-url').focus();
 }
+// Re-analyze a stored article, document or text: reopen the dialog with its text filled in.
+function reanalyzeStored(v) {
+  openAnalyze();
+  state.reuseSource = v;
+  setAnalyzeMode('text');
+  $('a-t-title').value = v.title; $('a-t-link').value = v.url || ''; $('a-t-date').value = /^\d{4}-\d{2}-\d{2}$/.test(v.sourceDate) ? v.sourceDate : '';
+  if (v.transcript.length) $('a-t-body').value = v.transcript.map(lineText).join('\n\n');
+  else { setAnalyzeMode('file'); $('a-status').textContent = 'Add the file again to re-analyze it.'; }
+}
 async function submitAnalyze() {
   if (state.busy) return;
   const status = $('a-status'), btn = $('a-submit');
   const setStatus = (m) => { status.className = 'status'; status.innerHTML = `<span class="spin"></span>${esc(m)}`; };
   state.busy = true; btn.disabled = true;
   try {
-    const urlId = extractYoutubeId($('a-url').value);
-    const known = state.pendingKnown && extractYoutubeId(state.pendingKnown.id) === urlId ? state.pendingKnown : null;
-    const v = await analyzeVideo({ url: $('a-url').value, description: $('a-desc').value.trim(), transcriptRaw: $('a-transcript').value.trim(), known }, setStatus);
+    let v;
+    if (state.srcMode === 'youtube' || !state.srcMode) {
+      const urlId = extractYoutubeId($('a-url').value);
+      const known = state.pendingKnown && extractYoutubeId(state.pendingKnown.id) === urlId ? state.pendingKnown : null;
+      v = await analyzeVideo({ url: $('a-url').value, description: $('a-desc').value.trim(), transcriptRaw: $('a-transcript').value.trim(), known }, setStatus);
+    } else v = await analyzeUpload(setStatus);
     addToLibrary(v);
     $('dlg-analyze').close();
     state.tab = 'understand'; openVideo(v.id); updateDueBadge();
@@ -2404,7 +2573,7 @@ async function loadModels() {
 /* ============================== Command palette ============================== */
 function paletteItems(q) {
   const cmds = [
-    { l: 'Analyze a video', h: 'Action', run: () => openAnalyze() },
+    { l: 'Add a source', h: 'Action', run: () => openAnalyze() },
     { l: "Today's review", h: 'View', run: showToday },
     { l: 'Understand', h: 'Tab', run: () => setTab('understand'), needs: true },
     { l: 'Act', h: 'Tab', run: () => setTab('act'), needs: true },
@@ -2523,7 +2692,8 @@ document.addEventListener('click', (e) => {
     case 'queue-remove': state.queue.splice(Number(el.dataset.i), 1); persist('queue'); updateQueueNav(); renderQueue(); break;
     case 'queue-open': $('dlg-queue').close(); openVideo(el.dataset.vid); break;
     case 'export': doExport(el.dataset.kind); break;
-    case 'reanalyze': openAnalyze(v.url, v); break;
+    case 'reanalyze': if (isYT(v)) openAnalyze(v.url, v); else reanalyzeStored(v); break;
+    case 'a-mode': setAnalyzeMode(el.dataset.mode); break;
     case 'delete-video': {
       const item = el.closest('.libitem');
       if (item && !matchMedia('(prefers-reduced-motion: reduce)').matches) { item.classList.add('leaving'); setTimeout(() => deleteVideo(el.dataset.vid), 180); }
