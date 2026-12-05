@@ -285,6 +285,12 @@ mark { background: var(--hl); color: var(--hl-ink); padding: 0 1px; }
 .srcbox { padding: 16px 18px; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
 .srcbox svg { width: 22px; height: 22px; color: var(--muted); margin-bottom: 4px; }
 .srcbox span { color: var(--muted); overflow-wrap: anywhere; }
+.stepcmd { margin: 8px 0 0; padding: 8px 10px; background: var(--sunk); border-radius: 8px; font-family: 'JetBrains Mono', monospace; font-size: 13px; overflow-x: auto; white-space: pre; }
+.step-body { flex: 1; min-width: 0; } .step-body .do { font-weight: 600; }
+.ex { border-top: 1px solid var(--rule); padding: 12px 0; } .ex summary { cursor: pointer; font-weight: 500; } .ex p { margin: 8px 0 0; }
+.reqs { margin: 0; padding-left: 20px; } .reqs li { margin: 4px 0; } .reqs small { color: var(--muted); }
+.mention { display: flex; gap: 10px; align-items: flex-start; padding: 12px 0; border-top: 1px solid var(--rule); } .mention .mk { font-size: 12px; font-weight: 600; color: var(--muted); min-width: 56px; padding-top: 3px; }
+.gloss dt { font-weight: 600; margin-top: 10px; } .gloss dd { margin: 2px 0 0; color: var(--ink); }
 .audiobox { margin-top: 8px; } .audiobox audio { width: 100%; height: 40px; }
 .thumb.ico { display: grid; place-items: center; color: var(--muted); }
 .thumb.ico svg { width: 18px; height: 18px; }
@@ -374,6 +380,7 @@ dialog[open]::backdrop { animation: fadeIn 0.2s ease-out; }
 .kind-chip { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 10px; background: var(--sunk); color: var(--muted); margin-top: 12px; }
 .kind-chip.k-idea { color: var(--link); background: color-mix(in srgb, var(--link) 12%, transparent); }
 .kind-chip.k-who { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.kind-chip.k-cloze { color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); }
 .kind-chip.k-apply { color: var(--hl-ink); background: color-mix(in srgb, var(--hl) 60%, transparent); }
 .review .kind-chip { align-self: flex-start; }
 .review .kind-chip + .qtext { margin-top: 8px; }
@@ -461,6 +468,7 @@ dialog[open]::backdrop { animation: fadeIn 0.2s ease-out; }
     </div>
     <div class="rail-block">
       <button class="navitem" id="nav-today" data-action="show-today"><i data-lucide="calendar-check"></i>Today's review<span class="count zero" id="due-count">0</span></button>
+      <button class="navitem" id="nav-reading" data-action="reading-list" hidden><i data-lucide="bookmark"></i>Reading list<span class="count" id="reading-count">0</span></button>
       <button class="navitem" id="nav-queue" data-action="open-queue" hidden><i data-lucide="inbox"></i>Saved to analyze<span class="count" id="queue-count">0</span></button>
     </div>
     <div class="rail-block">
@@ -715,6 +723,12 @@ dialog[open]::backdrop { animation: fadeIn 0.2s ease-out; }
   <div class="dlg-body" id="compare-body"></div>
 </dialog>
 
+<!-- Reading list -->
+<dialog id="dlg-reading">
+  <div class="dlg-head"><h2>Reading list</h2><button type="button" class="btn btn-quiet btn-sm" data-action="close-dialog" aria-label="Close"><i data-lucide="x"></i></button></div>
+  <div class="dlg-body"><p class="sec-note" style="margin:0">Books, tools and people you starred under "Mentioned".</p><div id="reading-body"></div></div>
+</dialog>
+
 <!-- Saved queue -->
 <dialog id="dlg-queue">
   <div class="dlg-head"><h2>Saved to analyze</h2><button type="button" class="btn btn-quiet btn-sm" data-action="close-dialog" aria-label="Close"><i data-lucide="x"></i></button></div>
@@ -937,6 +951,14 @@ function normalizeVideo(raw) {
     code: arr(v.code).map((c) => ({ id: str(c.id, 40) || 'c-' + hash(c.snippet), label: str(c.label, 160), lang: str(c.lang, 20) || 'text', snippet: str(c.snippet, 6000), ...withTs(c) })).filter((c) => c.snippet),
     links,
     caveats: arr(v.caveats).map((c) => ({ type: str(c.type, 30) || 'Update', text: str(c.text, 800), sources: srcList(c.sources) })).filter((c) => c.text),
+    tutorial: {
+      timeNeeded: str(v.tutorial?.timeNeeded, 40),
+      requirements: arr(v.tutorial?.requirements).map((r) => ({ item: str(r.item, 200), detail: str(r.detail, 300) })).filter((r) => r.item),
+      steps: arr(v.tutorial?.steps).map((x) => ({ id: str(x.id, 40) || 'st-' + hash(str(x.title, 200) + str(x.command, 200)), title: str(x.title, 200), detail: str(x.detail, 600), command: str(x.command, 3000), ...withTs(x) })).filter((x) => x.title),
+    },
+    mentions: arr(v.mentions).map((m) => ({ id: str(m.id, 40) || 'm-' + hash(str(m.name, 160) + str(m.by, 80)), name: str(m.name, 160), kind: ['Book', 'Tool', 'Person', 'Company', 'Course', 'Paper', 'Other'].includes(m.kind) ? m.kind : 'Other', by: str(m.by, 120), why: str(m.why, 400), url: safeUrl(m.url) || '', ...withTs(m) })).filter((m) => m.name),
+    glossary: arr(v.glossary).map((g) => ({ term: str(g.term, 120), definition: str(g.definition, 500), ...withTs(g) })).filter((g) => g.term && g.definition),
+    exercises: arr(v.exercises).map((x) => ({ id: str(x.id, 40) || 'ex-' + hash(str(x.task, 300)), task: str(x.task, 500), hint: str(x.hint, 300), solution: str(x.solution, 700) })).filter((x) => x.task),
     versionCheckedAt: Number(v.versionCheckedAt) > 0 ? Number(v.versionCheckedAt) : null,
     versionChecks: arr(v.versionChecks).map((c) => ({ tool: str(c.tool, 80), version: str(c.version, 40), claim: str(c.claim, 300), latest: str(c.latest, 60), status: VERSION_STATUS.includes(c.status) ? c.status : 'Unclear', note: str(c.note, 600), sources: srcList(c.sources), ...withTs(c) })).filter((c) => c.tool && c.claim),
     claimsCheckedAt: Number(v.claimsCheckedAt) > 0 ? Number(v.claimsCheckedAt) : null,
@@ -948,7 +970,7 @@ function normalizeVideo(raw) {
     chapters: arr(v.chapters).map((c) => ({ title: str(c.title, 160), summary: str(c.summary, 400), value: ['Essential', 'Useful', 'Skippable'].includes(c.value) ? c.value : '', skip: ['Sponsor', 'Intro', 'Filler', 'Tangent'].includes(c.skip) ? c.skip : '', ...withTs(c) })).filter((c) => c.title),
     shortPath: arr(v.shortPath).map((x) => ({ why: str(x.why, 300), ...withTs(x) })).filter((x) => x.why && x.seconds != null),
     transcript,
-    flashcards: arr(v.flashcards).map((c) => ({ kind: ['fact', 'idea', 'who', 'apply'].includes(c.kind) ? c.kind : 'fact', q: str(c.q, 500), a: str(c.a, 1200), ...withTs(c) })).filter((c) => c.q && c.a),
+    flashcards: arr(v.flashcards).map((c) => ({ kind: ['fact', 'idea', 'who', 'apply', 'cloze'].includes(c.kind) ? c.kind : 'fact', q: str(c.q, 500), a: str(c.a, 1200), ...withTs(c) })).filter((c) => c.q && c.a),
     quiz: arr(v.quiz).map((q) => ({ q: str(q.q, 400), options: arr(q.options).map((o) => str(o, 200)).filter(Boolean).slice(0, 6), answer: Number(q.answer), explain: str(q.explain, 500) }))
       .filter((q) => q.q && q.options.length >= 2 && Number.isInteger(q.answer) && q.answer >= 0 && q.answer < q.options.length),
   };
@@ -1193,7 +1215,11 @@ const EXTRACT_SCHEMA = `{
 "chapters": [{"timestamp": "MM:SS", "title": "", "summary": "", "value": "Essential|Useful|Skippable", "skip": "Sponsor|Intro|Filler|Tangent, or empty"}],
 "shortPath": [{"timestamp": "MM:SS", "why": "what the learner gets from this moment, one sentence"}],
 "claims": [{"claim": "the statement as made, one sentence", "by": "who said it", "timestamp": "MM:SS"}],
-"flashcards": [{"kind": "fact|idea|who|apply", "q": "", "a": "", "timestamp": "MM:SS"}],
+"flashcards": [{"kind": "fact|idea|who|apply|cloze", "q": "", "a": "", "timestamp": "MM:SS"}],
+"tutorial": {"timeNeeded": "e.g. 20 minutes, or empty", "requirements": [{"item": "tool, account, file or prior knowledge needed first", "detail": "version, link or note"}], "steps": [{"title": "short imperative", "detail": "what to do and why, 1-2 sentences", "command": "exact command or code for this step, or empty", "timestamp": "MM:SS"}]},
+"mentions": [{"name": "", "kind": "Book|Tool|Person|Company|Course|Paper|Other", "by": "who mentioned it", "why": "why it came up, one sentence", "url": "https://… only if certain, else empty", "timestamp": "MM:SS"}],
+"glossary": [{"term": "", "definition": "plain language, one sentence", "timestamp": "MM:SS"}],
+"exercises": [{"task": "a small thing to do to practise, 1-2 sentences", "hint": "", "solution": "what a good result looks like"}],
 "quiz": [{"q": "", "options": ["", "", "", ""], "answer": 0, "explain": ""}],
 "researchTopics": ["things worth checking on today's web: tool versions, deprecations, pricing, official docs"],
 "questions": {"video": ["3 short questions a learner would ask that THIS video answers, naming its specific tools, people or ideas"], "web": ["3 short questions that go beyond this video: current versions, alternatives, costs, how to apply it today"]}
@@ -1205,7 +1231,7 @@ async function extractPass(src, transcriptText) {
   const noun = SOURCE_KINDS[kind].noun;
   const existingCollections = collectionNames();
   const sizes = isShort
-    ? '- This is a short video, so keep it compact: 1-3 insights, 0-3 playbook items, 0-1 shifts, 0-1 quotes, 1 flashcard, 0-1 quiz questions, no chapters, no shortPath, at most 1 claim, and frameworks only if one is stated.'
+    ? '- This is a short video, so keep it compact: 1-3 insights, 0-3 playbook items, 0-1 shifts, 0-1 quotes, 1 flashcard, 0-1 quiz questions, no chapters, no shortPath, no tutorial steps, mentions, glossary or exercises, at most 1 claim, and frameworks only if one is stated.'
     : `- 4-8 insights, 3-8 playbook items, 2-4 shifts, 2-4 quotes, 4-6 quiz questions.${yt && duration > 2700 ? ' This is a long video: use up to 12 insights, and chapters every 5-10 minutes.' : ''}${!yt && transcriptText.length > 40000 ? ' This is a long text: use up to 12 insights.' : ''}`;
   const head = yt
     ? `You are building a study guide from a YouTube video for a curious, busy learner.
@@ -1232,8 +1258,12 @@ ${timed ? `- Timestamps are MM:SS or H:MM:SS and point to where the idea appears
 - "claims": checkable factual claims a listener might repeat to someone else: a statistic, a cause-and-effect statement, "studies show…", a historical or scientific fact. 0-6. Empty for opinions, tutorials, documentation, notes and short tips.
 - "links": every URL in the ${yt ? 'description' : 'text'} plus anything ${yt ? 'the speaker' : 'the author'} names that has a findable URL. Never invent URLs.
 - "quotes": exact words only.
+- "tutorial": only for a Tutorial, Documentation or how-to Article. "requirements" is what the learner needs before starting (tools with versions, accounts, files, repos, prior knowledge) and "timeNeeded" the time it takes if stated or clear. "steps" is the ordered sequence to follow along (5-12), each with its exact command or code when there is one. Use {"timeNeeded":"","requirements":[],"steps":[]} for anything else.
+- "mentions": every book, tool, person, company, course or paper that is named and worth following up, with who mentioned it and why. Most useful for Podcasts, Interviews and Talks. Up to 12. Not the same as "links": no URL is needed.
+- "glossary": 4-10 terms a newcomer would not know, in plain language, only terms the ${noun} actually uses. Empty for short tips and news.
+- "exercises": 2-3 small tasks to practise what was taught, for Tutorials and Explainers. Empty otherwise.
 - "flashcards": only things worth remembering a month from now. Fewer, better cards beat many. Match the card kind to the ${noun}:
-  Tutorial: up to 10 "fact" cards on steps, commands, settings and gotchas.
+  Tutorial: up to 10 "fact" cards on steps, commands, settings and gotchas, plus up to 4 "cloze" cards: take a command, config line or key sentence and replace the part to recall with "_____" in "q", and put the missing part in "a".
   Podcast or Interview: up to 8 cards. Use "idea" cards for the main arguments and "who" cards for who argued what or what they recommended (books, tools, people).
   Talk or Explainer: up to 8 "idea" cards plus 1-2 "apply" cards. An apply card asks where the learner could use the idea (e.g. "Where could you use X this week?"), and its answer suggests one concrete way.
   Article, Documentation or Paper: up to 8 "fact" cards on steps, settings, definitions and gotchas.
@@ -1680,7 +1710,7 @@ function renderReview(containerId) {
   </div>`;
   icons();
 }
-const KIND_LABEL = { idea: 'Idea', who: 'Who said it', apply: 'Apply it' };
+const KIND_LABEL = { idea: 'Idea', who: 'Who said it', apply: 'Apply it', cloze: 'Fill in the blank' };
 function suspendCurrent(boxId) {
   const s = state.session; if (!s || !s.queue.length) return;
   const key = s.queue.shift(); s.seq = (s.seq || 0) + 1; s.revealed = false;
@@ -2097,6 +2127,14 @@ function renderUnderstand() {
     html.push(`<h2 class="sec">Claim check</h2><p class="sec-note">${v.claimsCheckedAt ? `No checkable claims found in this ${nounOf(v)}.` : `Checks statistics and "studies show" claims against sources.`}</p><p><button class="btn btn-sm" data-action="check-claims">${v.claimsCheckedAt ? 'Check again' : 'Check claims'}</button></p>`);
   }
 
+  if (v.mentions.length) {
+    html.push(`<h2 class="sec">Mentioned<span class="sec-n">${v.mentions.length}</span></h2><p class="sec-note">Books, tools and people named in this ${nounOf(v)}. Star one to save it to your reading list.</p><div>`);
+    v.mentions.forEach((m) => html.push(`<div class="mention"><span class="mk">${esc(m.kind)}</span><div style="flex:1;min-width:0"><div>${m.url ? `<a class="lt" href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${esc(m.name)}</a>` : `<b>${esc(m.name)}</b>`} ${tsBtn(m)}</div><p class="small" style="margin:2px 0 0">${[m.by && `<span>${esc(m.by)}:</span>`, esc(m.why)].filter(Boolean).join(' ')}</p></div><button class="star ${stars[m.id] ? 'on' : ''}${state.justStarred === m.id ? ' pop' : ''}" data-action="star" data-id="${esc(m.id)}" aria-label="${stars[m.id] ? 'Remove from' : 'Save to'} reading list" aria-pressed="${!!stars[m.id]}"><i data-lucide="star"></i></button></div>`));
+    html.push('</div>');
+  }
+  if (v.glossary.length) {
+    html.push(`<h2 class="sec">Glossary<span class="sec-n">${v.glossary.length}</span></h2><dl class="gloss">${v.glossary.map((g) => `<dt>${esc(g.term)} ${tsBtn(g)}</dt><dd>${esc(g.definition)}</dd>`).join('')}</dl><p><button class="btn btn-sm" data-action="glossary-cards">Make flashcards from these terms</button></p>`);
+  }
   if (v.shifts.length) {
     html.push(`<h2 class="sec">What changes after watching</h2><div>`);
     v.shifts.forEach((s) => html.push(`<div class="shift"><div class="before">${esc(s.before)}</div><div class="arrow"><i data-lucide="arrow-right"></i></div><div class="after">${esc(s.after)} ${tsBtn(s)}</div></div>`));
@@ -2132,6 +2170,16 @@ function renderAct() {
   const v = state.current, checks = state.checks[v.id] || {};
   const done = v.playbook.filter((p) => checks[p.id]).length, pct = v.playbook.length ? Math.round((done / v.playbook.length) * 100) : 0;
   const html = [];
+  const tu = v.tutorial;
+  if (tu.requirements.length) {
+    html.push(`<h2 class="sec">Before you start${tu.timeNeeded ? `<span class="sec-n">${esc(tu.timeNeeded)}</span>` : ''}</h2><ul class="reqs">${tu.requirements.map((r) => `<li>${esc(r.item)}${r.detail ? ` <small>${esc(r.detail)}</small>` : ''}</li>`).join('')}</ul>`);
+  }
+  if (tu.steps.length) {
+    const sd = tu.steps.filter((x) => checks[x.id]).length;
+    html.push(`<h2 class="sec">Follow along</h2><p class="sec-note">${sd} of ${tu.steps.length} steps done</p><div class="progress"><div style="width:${Math.round((sd / tu.steps.length) * 100)}%"></div></div><div>`);
+    tu.steps.forEach((x, i) => html.push(`<label class="check ${checks[x.id] ? 'done' : ''}${state.justChecked === x.id ? ' just' : ''}"><input type="checkbox" data-action="check" data-id="${esc(x.id)}" ${checks[x.id] ? 'checked' : ''} /><div class="step-body"><div class="do"><span>${i + 1}. ${esc(x.title)}</span></div>${x.detail ? `<div class="when">${esc(x.detail)}</div>` : ''}${x.command ? `<pre class="stepcmd">${esc(x.command)}</pre>` : ''}<div class="row-head" style="margin:4px 0 0">${tsBtn(x)}${x.command ? `<button type="button" class="btn btn-quiet btn-sm" data-action="copy-text" data-text="${esc(x.command)}"><i data-lucide="copy"></i>Copy</button>` : ''}</div></div></label>`));
+    html.push('</div>');
+  }
   if (v.playbook.length) {
     html.push(`<h2 class="sec">Playbook</h2><p class="sec-note">${done} of ${v.playbook.length} done</p><div class="progress"><div style="width:${pct}%"></div></div><div>`);
     v.playbook.forEach((p) => html.push(`<label class="check ${checks[p.id] ? 'done' : ''}${state.justChecked === p.id ? ' just' : ''}"><input type="checkbox" data-action="check" data-id="${esc(p.id)}" ${checks[p.id] ? 'checked' : ''} /><div style="flex:1">${p.when ? `<div class="when">When ${esc(p.when.replace(/^when\s+/i, ''))}</div>` : ''}<div class="do"><span>${esc(p.do)}</span></div><div class="row-head" style="margin:4px 0 0">${p.priority === 'High' ? '<span class="prio">High priority</span>' : ''}${tsBtn(p)}</div></div></label>`));
@@ -2151,6 +2199,10 @@ function renderAct() {
   }
   if (!v.versionChecks.length && !v.sample) {
     html.push(`<h2 class="sec">Still current?</h2><p class="sec-note">${v.versionCheckedAt ? `No specific tool versions to check in this ${nounOf(v)}.` : `Checks the tools and syntax this ${nounOf(v)} uses against the web today.`}</p><p><button class="btn btn-sm" data-action="check-versions">${v.versionCheckedAt ? 'Check again' : 'Check versions'}</button></p>`);
+  }
+  if (v.exercises.length) {
+    html.push(`<h2 class="sec">Practice<span class="sec-n">${v.exercises.length}</span></h2><p class="sec-note">Try it before you open the answer.</p>`);
+    v.exercises.forEach((x) => html.push(`<details class="ex"><summary>${esc(x.task)}</summary>${x.hint ? `<p class="small">Hint: ${esc(x.hint)}</p>` : ''}${x.solution ? `<p>${esc(x.solution)}</p>` : ''}</details>`));
   }
   if (v.versionChecks.length) {
     const stale = v.versionChecks.filter((c) => c.status === 'Changed' || c.status === 'Deprecated' || c.status === 'Removed').length;
@@ -2501,6 +2553,11 @@ function toMarkdown(v) {
   if (v.links.length) L.push('', '## Links', ...v.links.map((l) => `- [${l.title || l.url}](${l.url}) (${ORIGIN_LABEL[l.origin]})`));
   if (v.shortPath.length && hasTime(v)) L.push('', '## If you only have five minutes', ...v.shortPath.map((x) => `- ${at(x)}${x.why}`));
   if (v.claimChecks.length) L.push('', '## Claim check', ...v.claimChecks.map((c) => `- **${c.status}:** ${c.claim}${c.by ? ` (${c.by})` : ''} ${c.note}${c.sources.length ? ' ' + c.sources.map((x) => `[${x.title}](${x.url})`).join(' ') : ''}`));
+  if (v.tutorial.requirements.length) L.push('', '## Before you start', ...v.tutorial.requirements.map((r) => `- ${r.item}${r.detail ? ` (${r.detail})` : ''}`));
+  if (v.tutorial.steps.length) { L.push('', '## Follow along'); v.tutorial.steps.forEach((x, i) => { L.push(`${i + 1}. [${checks[x.id] ? 'x' : ' '}] **${x.title}** ${x.detail}`); if (x.command) L.push('   ```', ...x.command.split('\n').map((l) => '   ' + l), '   ```'); }); }
+  if (v.mentions.length) L.push('', '## Mentioned', ...v.mentions.map((m) => `- **${m.name}** (${m.kind})${m.by ? ` ${m.by}:` : ''} ${m.why}${m.url ? ` ${m.url}` : ''}`));
+  if (v.glossary.length) L.push('', '## Glossary', ...v.glossary.map((g) => `- **${g.term}:** ${g.definition}`));
+  if (v.exercises.length) L.push('', '## Practice', ...v.exercises.map((x) => `- ${x.task}${x.solution ? ` _Answer: ${x.solution}_` : ''}`));
   if (v.versionChecks.length) L.push('', '## Still current?', ...v.versionChecks.map((c) => `- **${c.status}:** ${c.tool}${c.version ? ` ${c.version}` : ''}${c.latest ? ` (now ${c.latest})` : ''}: ${c.claim}${c.note ? ` ${c.note}` : ''}${c.sources.length ? ' ' + c.sources.map((x) => `[${x.title}](${x.url})`).join(' ') : ''}`));
   if (v.caveats.length) L.push('', "## What's changed since recording", ...v.caveats.map((c) => `- **${c.type}:** ${c.text}${c.sources.length ? ' ' + c.sources.map((s) => `[${s.title}](${s.url})`).join(' ') : ' (unverified)'}`));
   if (v.furtherReading.length) L.push('', '## Read next', ...v.furtherReading.map((r) => `- ${r.sources[0] ? `[${r.title}](${r.sources[0].url})` : r.title}: ${r.why}`));
@@ -2866,6 +2923,13 @@ function renderQueue() {
   $('q-run').textContent = todo ? `Analyze ${todo}` : 'Nothing to analyze';
   icons();
 }
+const savedMentions = () => state.library.flatMap((v) => v.mentions.filter((m) => (state.stars[v.id] || {})[m.id]).map((m) => ({ v, m })));
+function updateReadingNav() { const n = savedMentions().length; $('nav-reading').hidden = n === 0; $('reading-count').textContent = n; }
+function openReadingList() {
+  const items = savedMentions();
+  $('reading-body').innerHTML = items.length ? items.map(({ v, m }) => `<div class="mention"><span class="mk">${esc(m.kind)}</span><div style="flex:1;min-width:0"><div>${m.url ? `<a class="lt" href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${esc(m.name)}</a>` : `<b>${esc(m.name)}</b>`}</div><p class="small" style="margin:2px 0 0">${[m.by && `${esc(m.by)}:`, esc(m.why)].filter(Boolean).join(' ')}</p><button class="btn btn-quiet btn-sm" data-action="open-video" data-vid="${esc(v.id)}">From: ${esc(v.title.length > 50 ? v.title.slice(0, 48) + '…' : v.title)}</button></div></div>`).join('') : '<div class="empty"><strong>Nothing saved yet</strong>Star a book, tool or person under "Mentioned" in any video.</div>';
+  $('dlg-reading').showModal(); icons();
+}
 function openQueue() { renderQueue(); if (!$('dlg-queue').open) $('dlg-queue').showModal(); }
 async function runQueue() {
   if (state.busy) return;
@@ -2994,14 +3058,14 @@ function deleteVideo(id) {
     const next = state.library[Math.min(idx, state.library.length - 1)];
     if (next) openVideo(next.id); else { state.current = null; setView('empty'); }
   } else if (state.view === 'today') { renderTodayStats(); renderReview('today-review'); }
-  renderLibrary();
+  renderLibrary(); updateReadingNav();
   const short = video.title.length > 40 ? video.title.slice(0, 38) + '…' : video.title;
   toast(`Deleted "${short}"`, 7000, { label: 'Undo', run: () => {
     state.library.splice(Math.min(idx, state.library.length), 0, video); persist('library');
     Object.entries(saved).forEach(([k, val]) => { state[k][id] = val; persist(k); });
     Object.assign(state.srs, savedSrs); persist('srs');
     if (audioBlob) DB.set('audio:' + id, audioBlob);
-    updateDueBadge(); openVideo(id); toast('Restored');
+    updateDueBadge(); updateReadingNav(); openVideo(id); toast('Restored');
   } });
 }
 const isPhone = () => window.matchMedia('(max-width: 860px)').matches;
@@ -3083,7 +3147,7 @@ document.addEventListener('click', (e) => {
     }
     case 'insight-filter': state.insightFilter = el.dataset.k; renderUnderstand(); break;
     case 'link-filter': state.linkFilter = el.dataset.k; renderAct(); break;
-    case 'star': { const s = state.stars[v.id] ||= {}; s[el.dataset.id] = !s[el.dataset.id]; if (!s[el.dataset.id]) delete s[el.dataset.id]; state.justStarred = s[el.dataset.id] ? el.dataset.id : null; persist('stars'); renderUnderstand(); state.justStarred = null; break; }
+    case 'star': { const s = state.stars[v.id] ||= {}; s[el.dataset.id] = !s[el.dataset.id]; if (!s[el.dataset.id]) delete s[el.dataset.id]; state.justStarred = s[el.dataset.id] ? el.dataset.id : null; persist('stars'); renderUnderstand(); updateReadingNav(); state.justStarred = null; break; }
     case 'copy-quote': copyText(el.dataset.text); break;
     case 'copy-code': copyText(v.code[Number(el.dataset.i)].snippet, 'Command copied'); break;
     case 'quiz': { (state.quiz[v.id] ||= {})[el.dataset.q] = Number(el.dataset.o); persist('quiz'); renderRetain(); break; }
@@ -3102,6 +3166,14 @@ document.addEventListener('click', (e) => {
     case 'rename-group': renameCollection(el.dataset.g); break;
     case 'organize': organizeLibrary(); break;
     case 'check-claims': if (state.current) checkOneClaims(state.current); break;
+    case 'copy-text': copyText(el.dataset.text, 'Command copied'); break;
+    case 'glossary-cards': {
+      const have = new Set(v.flashcards.map((c) => c.q)); let n = 0;
+      v.glossary.forEach((g) => { const q = `What is ${g.term}?`; if (!have.has(q)) { v.flashcards.push({ kind: 'fact', q, a: g.definition, timestamp: g.timestamp || '', seconds: g.seconds ?? null }); n++; } });
+      persist('library'); updateDueBadge(); updateTabCounts();
+      toast(n ? `Added ${n} flashcards. They start showing in Today's review.` : 'Those terms are already flashcards.'); break;
+    }
+    case 'reading-list': openReadingList(); break;
     case 'check-versions': if (state.current) checkOneVersion(state.current); break;
     case 'check-all-versions': checkAllVersions(); break;
     case 'hands-free': if (state.handsFree === el.dataset.box) stopHandsFree(); else { stopHandsFree(); startHandsFree(el.dataset.box); } break;
@@ -3255,7 +3327,7 @@ async function init() {
 
   updateDueBadge(); icons();
 
-  updateQueueNav();
+  updateQueueNav(); updateReadingNav();
   // Older hand-off from the extension or landing page: ?url=… or ?v=…
   const params = new URLSearchParams(location.search);
   const incoming = params.get('url') || params.get('v');
