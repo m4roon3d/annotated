@@ -158,3 +158,14 @@ For technical sources the extraction pass also returns `versionedClaims` (tool, 
 ## Connections and whole-library export
 - **Related in your library** (Understand tab): `relatedItems` scores other items locally, with no Gemini call: same collection, shared mentions or tools (`mentions` and `versionChecks`), shared link URLs and overlapping topic words; items below a score of 3 are not shown. "Compare with these" fills `state.compareSel` and reuses `runCompare`.
 - **Export your whole library** (download button in the library header): all active flashcards as one Anki CSV (Basic cards, deduplicated, collection as tag; turned-off cards are skipped), an Obsidian vault as a zip (`makeZip` is a small stored-ZIP writer; one note per item under its collection, `Index.md`, a `Reading list.md` of starred mentions, and `## Related` wikilinks), or everything as JSON. Samples are left out and kept audio is not included.
+
+## Claim check and the five-minute path
+- **Claim check:** extraction returns up to 6 checkable `claims` (statistics, cause and effect, "studies show"). `claimPass` is a fourth grounded Gemini call (`CLAIM|n|Supported/Mixed/Disputed/Unsupported/Unclear|note`) stored in `claimChecks` with `claimsCheckedAt`. A verdict with no grounding source is shown as Unclear, never as a verdict. It is skipped for tutorials, documentation, notes, short tips and Shorts. Older items get a "Check claims" button (`checkClaims`, which re-finds claims from the stored analysis); it is not part of Check all.
+- **Worth your time (video and audio only):** chapters carry `value` (Essential/Useful/Skippable) and `skip` (Sponsor/Intro/Filler/Tangent); `shortPath` is 3-5 moments for five minutes. The Understand tab shows the path and an estimate of skippable minutes (needs `durationSeconds`); the chapter list marks skippable ones. Items without chapters or a duration show less.
+
+## Tutorial, podcast and study extras (extraction schema)
+The same extraction call now also returns `tutorial` (`timeNeeded`, `requirements`, ordered `steps` with commands), `mentions` (books, tools, people with who/why, optional url), `glossary`, `exercises`, and a `cloze` flashcard kind (a "_____" blank). All are normalized in `normalizeVideo` and default to empty, so older items simply don't show them until re-analyzed. Shorts skip them.
+- Act tab: **Before you start**, **Follow along** (steps tick off through `state.checks` like the Playbook, commands have Copy) and **Practice** (answers hidden in `<details>`).
+- Understand tab: **Mentioned** (the star saves into `state.stars` under the mention id) and **Glossary** (a button turns terms into "What is X?" flashcards, no duplicates).
+- **Reading list**: nav item and dialog (`savedMentions`, `openReadingList`) listing every starred mention across the library. It reuses `state.stars`, so no new storage key.
+- The Markdown export includes the new sections.
