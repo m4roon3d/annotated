@@ -169,6 +169,8 @@ h2.sec:first-child { margin-top: 0; }
 .row .body { font-family: var(--read); font-size: 16px; line-height: 1.65; color: var(--ink); margin: 4px 0 0; }
 .row .small { font-size: 14px; color: var(--muted); margin: 4px 0 0; }
 .cat { font-size: 13px; color: var(--muted); }
+.vstat { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 10px; border: 1px solid currentColor; color: var(--muted); }
+.vstat.current { color: var(--ok); } .vstat.changed { color: var(--warn); } .vstat.deprecated, .vstat.removed { color: var(--bad); }
 .star { margin-left: auto; color: var(--faint); padding: 2px; }
 .star.on { color: var(--warn); }
 .star.on svg { fill: currentColor; }
@@ -918,6 +920,7 @@ function normalizeVideo(raw) {
     code: arr(v.code).map((c) => ({ id: str(c.id, 40) || 'c-' + hash(c.snippet), label: str(c.label, 160), lang: str(c.lang, 20) || 'text', snippet: str(c.snippet, 6000), ...withTs(c) })).filter((c) => c.snippet),
     links,
     caveats: arr(v.caveats).map((c) => ({ type: str(c.type, 30) || 'Update', text: str(c.text, 800), sources: srcList(c.sources) })).filter((c) => c.text),
+    versionChecks: arr(v.versionChecks).map((c) => ({ tool: str(c.tool, 80), version: str(c.version, 40), claim: str(c.claim, 300), latest: str(c.latest, 60), status: VERSION_STATUS.includes(c.status) ? c.status : 'Unclear', note: str(c.note, 600), sources: srcList(c.sources), ...withTs(c) })).filter((c) => c.tool && c.claim),
     furtherReading: arr(v.furtherReading).map((r) => ({ title: str(r.title, 200), why: str(r.why, 400), sources: srcList(r.sources).length ? srcList(r.sources) : [], suggestedUrl: arr(r.sources).length ? null : safeUrl(r.url || r.suggestedUrl) })).filter((r) => r.title),
     webQueries: arr(v.webQueries).map((q) => str(q, 200)).filter(Boolean),
     learningPath: { prerequisites: arr(v.learningPath?.prerequisites).map((x) => str(x, 200)).filter(Boolean), nextSteps: arr(v.learningPath?.nextSteps).map((x) => str(x, 200)).filter(Boolean) },
@@ -1163,6 +1166,7 @@ const EXTRACT_SCHEMA = `{
 "playbook": [{"when": "situation (may be empty)", "do": "concrete action", "priority": "High|Normal", "timestamp": "MM:SS"}],
 "frameworks": [{"name": "", "desc": ""}],
 "code": [{"label": "what it does", "lang": "bash|python|sql|yaml|js|…", "snippet": "verbatim code or command", "timestamp": "MM:SS"}],
+"versionedClaims": [{"tool": "library, framework, service or language", "version": "version or era the source says it is using, or empty", "claim": "the specific syntax, command, setting, limit or price it relies on", "timestamp": "MM:SS"}],
 "links": [{"title": "", "url": "https://…", "type": "Repo|Docs|Tool|Paper|Resource", "context": "why it was mentioned", "origin": "description|spoken|video"}],
 "quotes": [{"text": "verbatim words", "timestamp": "MM:SS"}],
 "chapters": [{"timestamp": "MM:SS", "title": "", "summary": ""}],
@@ -1199,6 +1203,7 @@ Rules:
 - Only include what the ${noun} actually says or shows. Do not add outside knowledge here.
 ${timed ? `- Timestamps are MM:SS or H:MM:SS and point to where the idea appears.${yt ? '' : ' Return an empty "chapters" array.'}` : '- This source has no timestamps: leave every "timestamp" empty and return an empty "chapters" array.'}
 - "code": copy commands, code and config exactly as shown${yt ? ' or spoken' : ''}. Empty array if none.
+- "versionedClaims": only for technical sources. Each item is one tool and the exact thing the ${noun} relies on that could go out of date (an import path, a command or flag, a config key, an API, a limit, a price). Give "version" only if the ${noun} states it or it is clear from what is shown. 0-8 items, empty array if the ${noun} is not technical.
 - "links": every URL in the ${yt ? 'description' : 'text'} plus anything ${yt ? 'the speaker' : 'the author'} names that has a findable URL. Never invent URLs.
 - "quotes": exact words only.
 - "flashcards": only things worth remembering a month from now. Fewer, better cards beat many. Match the card kind to the ${noun}:
@@ -1273,6 +1278,43 @@ ${counts}`;
   return res;
 }
 
+// Pass 3: for sources that rely on specific tool versions or syntax, check each one against what is current.
+const VERSION_STATUS = ['Current', 'Changed', 'Deprecated', 'Removed', 'Unclear'];
+async function versionPass(v, claims) {
+  const list = claims.slice(0, 8);
+  const prompt = `Today is ${todayKey()}. A ${isYT(v) ? 'YouTube ' : ''}${nounOf(v)} titled "${v.title}"${v.sourceDate ? ` (published or written ${v.sourceDate})` : ''} relies on the tools and syntax below. For each, use Google Search to find out whether it is still how things are done today.
+${list.map((c, i) => `${i + 1}. ${c.tool}${c.version ? ` (version or era in the source: ${c.version})` : ''}: ${c.claim}`).join('\n')}
+
+Reply with ONLY one line per item, in this format and nothing else:
+VERSION|item number|the latest stable version of the tool today|Current or Changed or Deprecated or Removed or Unclear|one or two sentences: what is different now and what to use instead, with versions or dates. If it is still correct, say so briefly.
+Use Unclear when you could not find a reliable answer. Do not guess.`;
+  const r = await gemini({ contents: [{ role: 'user', parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0.1 } });
+  const g = r.grounding || {};
+  const chunks = arr(g.groundingChunks).map((c) => ({ title: str(c.web?.title, 120) || hostOf(c.web?.uri), url: safeUrl(c.web?.uri) }));
+  const supports = arr(g.groundingSupports).map((x) => ({ text: str(x.segment?.text, 2000), idx: arr(x.groundingChunkIndices) })).filter((x) => x.text);
+  const sourcesFor = (line) => {
+    const out = new Map();
+    for (const x of supports) {
+      const seg = x.text.replace(/^VERSION\|/, '').trim();
+      if (seg.length < 8 || !(line.includes(seg) || seg.includes(line))) continue;
+      for (const i of x.idx) { const c = chunks[i]; if (c?.url && !out.has(c.url)) out.set(c.url, c); }
+    }
+    return [...out.values()].slice(0, 3);
+  };
+  const out = [];
+  for (const raw of r.text.split(/\r?\n/)) {
+    const line = raw.replace(/^[\s*\-•]+/, '').trim();
+    const [kind, n, latest, status, ...rest] = line.split('|').map((x) => x.trim());
+    const c = list[Number(n) - 1];
+    if (kind !== 'VERSION' || !c || out.some((o) => o.claim === c.claim && o.tool === c.tool)) continue;
+    const st = VERSION_STATUS.find((x) => x.toLowerCase() === (status || '').toLowerCase()) || 'Unclear';
+    const note = rest.join('|').trim();
+    const sources = sourcesFor(line.slice(line.indexOf(note)));
+    out.push({ ...c, latest, status: st, note, sources });
+  }
+  return out;
+}
+
 async function fetchMeta(id) {
   const url = encodeURIComponent(`https://www.youtube.com/watch?v=${id}`);
   for (const ep of [`https://www.youtube.com/oembed?format=json&url=${url}`, `https://noembed.com/embed?url=${url}`]) {
@@ -1315,6 +1357,12 @@ async function analyzeSource(src, onStatus) {
     v = normalizeVideo({ ...v, ...web });
   } catch (e) {
     notesOnSource.push(`The web check didn't finish (${e.message}). Re-analyze to try again.`);
+  }
+  const claims = arr(raw.versionedClaims).map((c) => ({ tool: str(c.tool, 80), version: str(c.version, 40), claim: str(c.claim, 300), ...tsOf(c) })).filter((c) => c.tool && c.claim);
+  if (claims.length) {
+    onStatus('Checking versions and syntax against today…');
+    try { v.versionChecks = await versionPass(v, claims); }
+    catch (e) { notesOnSource.push(`The version check didn't finish (${e.message}). Re-analyze to try again.`); }
   }
   v.notesOnSource = notesOnSource;
   v.sourceLabel = `${yt ? (lines.length ? 'Transcript' : 'Video') : SOURCE_KINDS[kind].label} + web check, ${state.model}`;
@@ -1931,6 +1979,12 @@ function renderAct() {
     if (origins.length > 1) html.push(`<div class="chips">${[['all', `All ${v.links.length}`], ...origins.map((o) => [o, ORIGIN_LABEL[o]])].map(([k, l]) => `<button class="chip" data-action="link-filter" data-k="${k}" aria-pressed="${state.linkFilter === k}">${esc(l)}</button>`).join('')}</div>`);
     html.push(`<div>${links.map((l) => `<div class="linkrow"><span class="ltype">${esc(l.type)}</span><div style="flex:1;min-width:0"><a class="lt" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.title || hostOf(l.url))}</a><div class="lu">${esc(l.url)}</div>${l.context && l.context !== l.title ? `<p class="small">${esc(l.context)}</p>` : ''}</div>${originBadge(l.origin)}</div>`).join('')}</div>`);
   }
+  if (v.versionChecks.length) {
+    const stale = v.versionChecks.filter((c) => c.status === 'Changed' || c.status === 'Deprecated' || c.status === 'Removed').length;
+    html.push(`<h2 class="sec">Still current?<span class="sec-n">${v.versionChecks.length}</span></h2><p class="sec-note">${stale ? `${stale} of ${v.versionChecks.length} things this ${nounOf(v)} relies on have changed.` : `Nothing this ${nounOf(v)} relies on looks out of date.`} Checked against the web when it was analyzed.</p><div class="list">`);
+    v.versionChecks.forEach((c) => html.push(`<div class="row"><div class="row-head">${tsBtn(c)}<span class="vstat ${esc(c.status.toLowerCase())}">${esc(c.status)}</span><span class="cat">${esc(c.tool)}${c.version ? ` · in the ${nounOf(v)}: ${esc(c.version)}` : ''}${c.latest ? ` · now: ${esc(c.latest)}` : ''}</span></div><p class="body">${esc(c.claim)}</p>${c.note ? `<p class="small">${esc(c.note)}</p>` : ''}${sourcesHtml(c.sources)}</div>`));
+    html.push('</div>');
+  }
   if (v.caveats.length) {
     html.push(`<h2 class="sec">What's changed since recording</h2><p class="sec-note">Checked against the web when this ${nounOf(v)} was analyzed.</p><div class="list">`);
     v.caveats.forEach((c) => html.push(`<div class="row"><div class="row-head"><span class="cat" style="font-weight:600;color:var(--warn)">${esc(c.type)}</span></div><p class="body">${esc(c.text)}</p>${sourcesHtml(c.sources)}</div>`));
@@ -2272,6 +2326,7 @@ function toMarkdown(v) {
   if (v.playbook.length) L.push('', '## Playbook', ...v.playbook.map((p) => `- [${checks[p.id] ? 'x' : ' '}] ${p.when ? `*When ${p.when.replace(/^when\s+/i, '')}:* ` : ''}${p.do}`));
   if (v.code.length) v.code.forEach((c, i) => { if (i === 0) L.push('', '## Code and commands'); L.push('', `${at(c)}${c.label}`, '```' + c.lang, c.snippet, '```'); });
   if (v.links.length) L.push('', '## Links', ...v.links.map((l) => `- [${l.title || l.url}](${l.url}) (${ORIGIN_LABEL[l.origin]})`));
+  if (v.versionChecks.length) L.push('', '## Still current?', ...v.versionChecks.map((c) => `- **${c.status}:** ${c.tool}${c.version ? ` ${c.version}` : ''}${c.latest ? ` (now ${c.latest})` : ''}: ${c.claim}${c.note ? ` ${c.note}` : ''}${c.sources.length ? ' ' + c.sources.map((x) => `[${x.title}](${x.url})`).join(' ') : ''}`));
   if (v.caveats.length) L.push('', "## What's changed since recording", ...v.caveats.map((c) => `- **${c.type}:** ${c.text}${c.sources.length ? ' ' + c.sources.map((s) => `[${s.title}](${s.url})`).join(' ') : ' (unverified)'}`));
   if (v.furtherReading.length) L.push('', '## Read next', ...v.furtherReading.map((r) => `- ${r.sources[0] ? `[${r.title}](${r.sources[0].url})` : r.title}: ${r.why}`));
   if (v.quotes.length) L.push('', '## Quotes', ...v.quotes.map((q) => `> ${q.text} ${q.timestamp ? `(${q.timestamp})` : ''}`));

@@ -141,3 +141,6 @@ For pages with no transcript (Rumble, Instagram, Facebook…), the extension rec
 1. Thin backend (Cloudflare Worker or Supabase Edge Function): transcript and description auto-fetch, Gemini calls server-side, cache the neutral analysis per video ID, HEAD-check links.
 2. Auth and sync (Supabase), then public share pages `/s/{slug}`, then Stripe.
 3. Playlist / course mode.
+
+## Version checks ("Still current?")
+For technical sources the extraction pass also returns `versionedClaims` (tool, version or era in the source, the exact syntax or setting relied on, timestamp). If there are any, `versionPass` runs a third grounded Gemini call (Google Search) that returns one `VERSION|n|latest|Current/Changed/Deprecated/Removed/Unclear|note` line per claim. Results are stored in `video.versionChecks` and shown in the Act tab above "What's changed since recording", and in the Markdown export. No claims means no extra call; a failed call adds a note and keeps the rest of the analysis. Existing records have no checks until re-analyzed. Status without a grounding source is shown with the standard "No source found" note.
