@@ -141,3 +141,10 @@ For pages with no transcript (Rumble, Instagram, Facebook…), the extension rec
 1. Thin backend (Cloudflare Worker or Supabase Edge Function): transcript and description auto-fetch, Gemini calls server-side, cache the neutral analysis per video ID, HEAD-check links.
 2. Auth and sync (Supabase), then public share pages `/s/{slug}`, then Stripe.
 3. Playlist / course mode.
+
+## Installing on a phone and the share target
+`manifest.webmanifest` and `sw.js` sit at the site root (the Pages workflow copies both; `sw.js` must be at the root to control the whole app). Installed from Chrome on Android ("Install app"), annotated appears in the Share sheet. The manifest's `share_target` is a GET to `./` with `share_title`, `share_text` and `share_url`; `readShare` and `handleShare` in `index.html` turn that into the right "Add a source" mode:
+- a YouTube link opens the video dialog and starts analyzing if a key is set (same path as `?url=`);
+- another link opens Web link mode when the page reader is set, otherwise Paste text with the link filled in;
+- plain text opens Paste text with the text filled in (never auto-runs).
+The service worker is network first, so a deploy is never hidden behind a cached copy; it only falls back to the cache when offline. Bump `CACHE` in `sw.js` if the shell file list changes. Only the installed app (not a plain browser tab) appears as a share target.
