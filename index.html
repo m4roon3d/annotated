@@ -8,6 +8,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="assets/logo/app-icon-192.png" />
 <link rel="apple-touch-icon" href="assets/logo/app-icon-180.png" />
 <meta name="theme-color" content="#1B2430" />
+<link rel="manifest" href="manifest.webmanifest" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,500;7..72,600&family=Schibsted+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
@@ -3061,7 +3062,9 @@ async function init() {
   // Older hand-off from the extension or landing page: ?url=… or ?v=…
   const params = new URLSearchParams(location.search);
   const incoming = params.get('url') || params.get('v');
-  if (incoming) history.replaceState(null, '', location.pathname + location.hash);
+  // Android "Share" sheet (installed app): manifest share_target sends share_title, share_text and share_url.
+  const shared = readShare(params);
+  if (incoming || shared) history.replaceState(null, '', location.pathname + location.hash);
   // Current hand-off from the extension: #td={items:[…]} carries the description and transcript it read on YouTube.
   const handoff = readHandoff();
 
@@ -3069,8 +3072,38 @@ async function init() {
   if (state.library.length) openVideo(state.library.some((v) => v.id === last) ? last : state.library[0].id);
   else { setView('empty'); renderLibrary(); }
   placeSide();
-  handleIncoming(handoff, extractYoutubeId(incoming));
+  if (shared) handleShare(shared);
+  else handleIncoming(handoff, extractYoutubeId(incoming));
   listenForRecording();
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+// What was shared to the app: a link, some text, or both. Returns null when nothing was shared.
+function readShare(params) {
+  const title = str(params.get('share_title'), 300), text = str(params.get('share_text'), 200000), url = str(params.get('share_url'), 2000);
+  if (!title && !text && !url) return null;
+  const found = (url + ' ' + text).match(/https?:\/\/[^\s<>"']+/);
+  const link = found ? found[0].replace(/[.,;:!?)\]]+$/, '') : '';
+  let rest = text.replace(link, '');
+  if (link && title) rest = rest.replace(title, '');
+  rest = rest.replace(/^[\s.,;:\-–—]+|[\s.,;:\-–—]+$/g, '');
+  return { title, link, text: link && rest.length < 15 ? '' : link ? rest : text.trim() };
+}
+// Open the right "Add a source" mode for a share. A YouTube or article link starts analyzing if a key is set; plain text is only filled in.
+function handleShare({ title, link, text }) {
+  const yt = extractYoutubeId(link);
+  if (yt) { handleIncoming(null, yt); return; }
+  openAnalyze();
+  if (link && state.readerUrl) {
+    setAnalyzeMode('web'); $('a-w-url').value = link;
+    if (state.apiKey) submitAnalyze(); else $('a-status').textContent = 'Add a Gemini key in settings to analyze this page.';
+    return;
+  }
+  setAnalyzeMode('text');
+  $('a-t-title').value = title && title !== link ? title : '';
+  $('a-t-link').value = link;
+  $('a-t-body').value = text;
+  $('a-status').textContent = link && !text ? "Paste the article text here. Reading links directly needs the page reader (Settings)." : '';
+  $('a-t-body').focus();
 }
 function handleIncoming(handoff, plainId = null) {
   if (handoff && handoff.length > 1) { queueAdd(handoff); openQueue(); return; }
