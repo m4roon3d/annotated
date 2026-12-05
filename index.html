@@ -468,6 +468,7 @@ dialog[open]::backdrop { animation: fadeIn 0.2s ease-out; }
       <label class="sr" for="lib-group">Group library by</label>
       <select id="lib-group" class="lib-group-select" title="Group library by"><option value="collection">Collections</option><option value="type">Types</option><option value="recent">Recent</option></select>
       <button class="btn btn-quiet btn-icon btn-xs" data-action="organize" title="Organize library into collections" aria-label="Organize library into collections"><i data-lucide="sparkles"></i></button>
+      <button class="btn btn-quiet btn-icon btn-xs" data-action="check-all-versions" title="Check every item for outdated tools and syntax" aria-label="Check every item for outdated tools and syntax"><i data-lucide="badge-check"></i></button>
       <button class="btn btn-quiet btn-sm" id="btn-compare" data-action="toggle-compare">Select</button>
     </div>
     <div class="liblist" id="lib-list"></div>
@@ -921,6 +922,7 @@ function normalizeVideo(raw) {
     code: arr(v.code).map((c) => ({ id: str(c.id, 40) || 'c-' + hash(c.snippet), label: str(c.label, 160), lang: str(c.lang, 20) || 'text', snippet: str(c.snippet, 6000), ...withTs(c) })).filter((c) => c.snippet),
     links,
     caveats: arr(v.caveats).map((c) => ({ type: str(c.type, 30) || 'Update', text: str(c.text, 800), sources: srcList(c.sources) })).filter((c) => c.text),
+    versionCheckedAt: Number(v.versionCheckedAt) > 0 ? Number(v.versionCheckedAt) : null,
     versionChecks: arr(v.versionChecks).map((c) => ({ tool: str(c.tool, 80), version: str(c.version, 40), claim: str(c.claim, 300), latest: str(c.latest, 60), status: VERSION_STATUS.includes(c.status) ? c.status : 'Unclear', note: str(c.note, 600), sources: srcList(c.sources), ...withTs(c) })).filter((c) => c.tool && c.claim),
     furtherReading: arr(v.furtherReading).map((r) => ({ title: str(r.title, 200), why: str(r.why, 400), sources: srcList(r.sources).length ? srcList(r.sources) : [], suggestedUrl: arr(r.sources).length ? null : safeUrl(r.url || r.suggestedUrl) })).filter((r) => r.title),
     webQueries: arr(v.webQueries).map((q) => str(q, 200)).filter(Boolean),
@@ -1316,6 +1318,53 @@ Use Unclear when you could not find a reliable answer. Do not guess.`;
   return out;
 }
 
+// Check an item that is already in the library: find what it relies on from the stored analysis, then verify it.
+async function checkVersions(v) {
+  const body = {
+    title: v.title, type: v.contentType, published: v.sourceDate || undefined, summary: v.summary,
+    insights: v.insights.map((i) => `${i.title}: ${i.body}`).slice(0, 14), playbook: v.playbook.map((p) => p.do).slice(0, 12),
+    code: v.code.slice(0, 20).map((c) => `${c.label}: ${c.snippet.slice(0, 400)}`),
+    text: v.transcript.map((t) => t.text).join('\n').slice(0, 30000),
+  };
+  const prompt = `This is the analysis of ${aNoun(nounOf(v))}. List the specific tools and syntax it relies on that could go out of date: an import path, a command or flag, a config key, an API, a limit, a price. Give "version" only if the source states it or it is clear from what is shown. 0-8 items, an empty array if it is not technical. Only include what the source itself uses. Return only JSON: {"versionedClaims": [{"tool": "", "version": "", "claim": "", "timestamp": "MM:SS or empty"}]}\n\n${JSON.stringify(body)}`;
+  const r = await gemini({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.2 } });
+  const claims = arr(parseJsonLoose(r.text).versionedClaims).map((c) => ({ tool: str(c.tool, 80), version: str(c.version, 40), claim: str(c.claim, 300), ...tsOf(c) })).filter((c) => c.tool && c.claim);
+  const checks = claims.length ? await versionPass(v, claims) : [];
+  v.versionChecks = normalizeVideo({ versionChecks: checks }).versionChecks;
+  v.versionCheckedAt = Date.now();
+  persist('library');
+  return v.versionChecks;
+}
+const stalePart = (v) => v.versionChecks.filter((c) => c.status === 'Changed' || c.status === 'Deprecated' || c.status === 'Removed').length;
+async function checkOneVersion(v) {
+  if (!state.apiKey) { toast('Add a Gemini key in settings to check versions.'); return; }
+  if (state.busy) return;
+  toast('Checking versions…', 60000);
+  try {
+    const checks = await checkVersions(v);
+    if (state.current === v) renderAct();
+    toast(!checks.length ? 'No specific tool versions to check here.' : stalePart(v) ? `${stalePart(v)} of ${checks.length} have changed.` : 'Nothing looks out of date.', 4000);
+  } catch (e) { toast(`Couldn't check versions: ${e.message}`, 5000); }
+}
+let checkingAll = false;
+function checkAllVersions() {
+  if (checkingAll) { toast('Already checking your library.'); return; }
+  if (!state.apiKey) { toast('Add a Gemini key in settings to check versions.'); return; }
+  const todo = state.library.filter((v) => !v.sample && !v.versionCheckedAt && (v.insights.length || v.summary));
+  if (!todo.length) { toast('Everything in your library has been checked.'); return; }
+  toast(`${todo.length} ${todo.length === 1 ? 'item hasn\'t' : 'items haven\'t'} been checked for outdated tools. This uses about two Gemini calls each.`, 12000, { label: 'Check them', run: () => runCheckAll(todo) });
+}
+async function runCheckAll(todo) {
+  checkingAll = true; let done = 0, changed = 0, failed = 0, row = 0;
+  for (const v of todo) {
+    toast(`Checking versions… ${done + failed + 1} of ${todo.length}`, 600000);
+    try { await checkVersions(v); done++; if (stalePart(v)) changed++; row = 0; if (state.current === v) renderAct(); }
+    catch { failed++; if (++row >= 3) break; }
+  }
+  checkingAll = false; renderLibrary();
+  toast(`Checked ${done} of ${todo.length}.${done ? (changed ? ` ${changed} ${changed === 1 ? 'has' : 'have'} outdated tools.` : ' None have outdated tools.') : ''}${failed ? ` ${failed} failed; run it again to retry them.` : ''}`, 9000);
+}
+
 async function fetchMeta(id) {
   const url = encodeURIComponent(`https://www.youtube.com/watch?v=${id}`);
   for (const ep of [`https://www.youtube.com/oembed?format=json&url=${url}`, `https://noembed.com/embed?url=${url}`]) {
@@ -1362,9 +1411,10 @@ async function analyzeSource(src, onStatus) {
   const claims = arr(raw.versionedClaims).map((c) => ({ tool: str(c.tool, 80), version: str(c.version, 40), claim: str(c.claim, 300), ...tsOf(c) })).filter((c) => c.tool && c.claim);
   if (claims.length) {
     onStatus('Checking versions and syntax against today…');
-    try { v.versionChecks = await versionPass(v, claims); }
+    try { v.versionChecks = await versionPass(v, claims); v.versionCheckedAt = Date.now(); }
     catch (e) { notesOnSource.push(`The version check didn't finish (${e.message}). Re-analyze to try again.`); }
   }
+  if (!claims.length && Array.isArray(raw.versionedClaims)) v.versionCheckedAt = Date.now(); // checked: nothing version-specific to verify
   v.notesOnSource = notesOnSource;
   v.sourceLabel = `${yt ? (lines.length ? 'Transcript' : 'Video') : SOURCE_KINDS[kind].label} + web check, ${state.model}`;
   return v;
@@ -1980,9 +2030,12 @@ function renderAct() {
     if (origins.length > 1) html.push(`<div class="chips">${[['all', `All ${v.links.length}`], ...origins.map((o) => [o, ORIGIN_LABEL[o]])].map(([k, l]) => `<button class="chip" data-action="link-filter" data-k="${k}" aria-pressed="${state.linkFilter === k}">${esc(l)}</button>`).join('')}</div>`);
     html.push(`<div>${links.map((l) => `<div class="linkrow"><span class="ltype">${esc(l.type)}</span><div style="flex:1;min-width:0"><a class="lt" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.title || hostOf(l.url))}</a><div class="lu">${esc(l.url)}</div>${l.context && l.context !== l.title ? `<p class="small">${esc(l.context)}</p>` : ''}</div>${originBadge(l.origin)}</div>`).join('')}</div>`);
   }
+  if (!v.versionChecks.length && !v.sample) {
+    html.push(`<h2 class="sec">Still current?</h2><p class="sec-note">${v.versionCheckedAt ? `No specific tool versions to check in this ${nounOf(v)}.` : `Checks the tools and syntax this ${nounOf(v)} uses against the web today.`}</p><p><button class="btn btn-sm" data-action="check-versions">${v.versionCheckedAt ? 'Check again' : 'Check versions'}</button></p>`);
+  }
   if (v.versionChecks.length) {
     const stale = v.versionChecks.filter((c) => c.status === 'Changed' || c.status === 'Deprecated' || c.status === 'Removed').length;
-    html.push(`<h2 class="sec">Still current?<span class="sec-n">${v.versionChecks.length}</span></h2><p class="sec-note">${stale ? `${stale} of ${v.versionChecks.length} things this ${nounOf(v)} relies on have changed.` : `Nothing this ${nounOf(v)} relies on looks out of date.`} Checked against the web when it was analyzed.</p><div class="list">`);
+    html.push(`<h2 class="sec">Still current?<span class="sec-n">${v.versionChecks.length}</span></h2><p class="sec-note">${stale ? `${stale} of ${v.versionChecks.length} things this ${nounOf(v)} relies on have changed.` : `Nothing this ${nounOf(v)} relies on looks out of date.`} Checked against the web ${v.versionCheckedAt ? new Date(v.versionCheckedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : 'when it was analyzed'}. <button class="btn btn-quiet btn-sm" data-action="check-versions">Check again</button></p><div class="list">`);
     v.versionChecks.forEach((c) => html.push(`<div class="row"><div class="row-head">${tsBtn(c)}<span class="vstat ${esc(c.status.toLowerCase())}">${esc(c.status)}</span><span class="cat">${esc(c.tool)}${c.version ? ` · in the ${nounOf(v)}: ${esc(c.version)}` : ''}${c.latest ? ` · now: ${esc(c.latest)}` : ''}</span></div><p class="body">${esc(c.claim)}</p>${c.note ? `<p class="small">${esc(c.note)}</p>` : ''}${sourcesHtml(c.sources)}</div>`));
     html.push('</div>');
   }
@@ -2907,6 +2960,8 @@ document.addEventListener('click', (e) => {
     case 'toggle-group': state.collapsed[el.dataset.g] = !state.collapsed[el.dataset.g]; if (!state.collapsed[el.dataset.g]) delete state.collapsed[el.dataset.g]; ls.set('td_collapsed', JSON.stringify(state.collapsed)); renderLibrary(); break;
     case 'rename-group': renameCollection(el.dataset.g); break;
     case 'organize': organizeLibrary(); break;
+    case 'check-versions': if (state.current) checkOneVersion(state.current); break;
+    case 'check-all-versions': checkAllVersions(); break;
     case 'hands-free': if (state.handsFree === el.dataset.box) stopHandsFree(); else { stopHandsFree(); startHandsFree(el.dataset.box); } break;
     case 'recap-make': makeRecap(); break;
     case 'recap-redo': makeRecap(true); break;
