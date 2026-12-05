@@ -281,6 +281,7 @@ mark { background: var(--hl); color: var(--hl-ink); padding: 0 1px; }
 .srcbox { padding: 16px 18px; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
 .srcbox svg { width: 22px; height: 22px; color: var(--muted); margin-bottom: 4px; }
 .srcbox span { color: var(--muted); overflow-wrap: anywhere; }
+.audiobox { margin-top: 8px; } .audiobox audio { width: 100%; height: 40px; }
 .thumb.ico { display: grid; place-items: center; color: var(--muted); }
 .thumb.ico svg { width: 18px; height: 18px; }
 .side-body { padding: 18px; }
@@ -640,6 +641,9 @@ dialog[open]::backdrop { animation: fadeIn 0.2s ease-out; }
           <input type="file" id="a-doc" accept=".pdf,.txt,.md,.markdown,.html,.htm,.csv,.mp3,.m4a,.wav,.aac,.ogg,.opus,.flac,.webm" style="font-size:13px;font-weight:400" />
         </label>
       </div>
+      <div id="a-keep-row" hidden>
+        <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px"><input type="checkbox" id="a-keep" checked style="margin-top:3px" /><span>Keep the audio on this device so timestamps play it <small id="a-keep-size" style="color:var(--muted)"></small></span></label>
+      </div>
       <div class="dlg-stack" id="a-meta" hidden>
         <label class="f">Title <small>Optional. Taken from the source if left empty.</small>
           <input class="input" id="a-t-title" autocomplete="off" />
@@ -830,6 +834,13 @@ const DB = {
       catch { res(fb); }
     });
   },
+  del(k) {
+    if (!this.db) { this.mem.delete(k); return Promise.resolve(true); }
+    return new Promise((res) => {
+      try { const tx = this.db.transaction('kv', 'readwrite'); tx.objectStore('kv').delete(k); tx.oncomplete = () => res(true); tx.onerror = tx.onabort = () => res(false); }
+      catch { res(false); }
+    });
+  },
   set(k, v) {
     if (!this.db) { this.mem.set(k, v); return Promise.resolve(true); }
     return new Promise((res) => {
@@ -903,7 +914,7 @@ function normalizeVideo(raw) {
 
   return {
     id, kind, url: kind === 'youtube' ? `https://www.youtube.com/watch?v=${id}` : safeUrl(v.sourceUrl || v.url) || '',
-    sourceDate: str(v.sourceDate, 40), fileName: str(v.fileName, 200),
+    sourceDate: str(v.sourceDate, 40), fileName: str(v.fileName, 200), hasAudio: kind === 'audio' && !!v.hasAudio,
     title: str(v.title, 300) || (kind === 'youtube' ? `YouTube video ${id}` : `Untitled ${SOURCE_KINDS[kind].noun}`),
     channel: str(v.channel, 120) || (kind === 'youtube' ? 'Unknown channel' : SOURCE_KINDS[kind].label),
     topic: str(v.topic, 60), lens: LENSES[v.lens] ? v.lens : 'engineer',
@@ -1453,14 +1464,35 @@ function offlineAnalysis(id, meta, transcript, description, extra = {}) {
 /* ============================== Player ============================== */
 let playerReady = false;
 function playerFrame() { return $('player-wrap').querySelector('iframe'); }
+// A recording kept on this device (IndexedDB key audio:<id>) plays here, and its timestamps seek it.
+let audioCtl = null; // { id, el, url } for the open recording
+const audioReady = (v) => !!(audioCtl && v && audioCtl.id === v.id);
+async function mountAudio(v) {
+  const box = $('audiobox'); if (!box) return;
+  if (!audioReady(v)) {
+    const blob = await DB.get('audio:' + v.id);
+    if (state.current?.id !== v.id || !$('audiobox')) return;
+    if (!blob) { $('audiobox').innerHTML = '<span>The audio is no longer stored on this device, so timestamps are plain labels.</span>'; return; }
+    const el = document.createElement('audio');
+    el.controls = true; el.preload = 'metadata'; el.src = URL.createObjectURL(blob);
+    el.addEventListener('timeupdate', () => { state.playerTime = el.currentTime; });
+    audioCtl = { id: v.id, el, url: el.src };
+    $('audiobox').replaceChildren(el);
+    renderVideo(); // timestamps become play buttons now that the audio can be seeked
+    return;
+  }
+  box.replaceChildren(audioCtl.el);
+}
 function loadPlayer(v) {
   const wrap = $('player-wrap');
   if (!isYT(v)) {
     // No video to play: show where the source came from instead.
     const k = SOURCE_KINDS[kindOf(v)];
     state.playerTime = null; playerReady = false;
+    if (audioCtl && audioCtl.id !== v.id) { audioCtl.el.pause(); URL.revokeObjectURL(audioCtl.url); audioCtl = null; }
     wrap.className = 'player srccard';
-    wrap.innerHTML = `<div class="srcbox"><i data-lucide="${k.icon}"></i><b>${esc(k.label)}</b>${v.fileName ? `<span>${esc(v.fileName)}</span>` : ''}${v.url ? `<span>${esc(hostOf(v.url))}</span>` : ''}${v.sourceDate ? `<span>${esc(v.sourceDate)}</span>` : ''}</div>`;
+    wrap.innerHTML = `<div class="srcbox"><i data-lucide="${k.icon}"></i><b>${esc(k.label)}</b>${v.fileName ? `<span>${esc(v.fileName)}</span>` : ''}${v.url ? `<span>${esc(hostOf(v.url))}</span>` : ''}${v.sourceDate ? `<span>${esc(v.sourceDate)}</span>` : ''}${v.kind === 'audio' && v.hasAudio ? '<div class="audiobox" id="audiobox"><span>Loading the recording…</span></div>' : ''}</div>`;
+    if (v.kind === 'audio' && v.hasAudio) mountAudio(v);
     return;
   }
   const id = v.id;
@@ -1487,14 +1519,15 @@ window.addEventListener('message', (e) => {
 });
 function seek(sec) {
   const f = playerFrame();
-  if (!f) return;
+  if (!f && !audioReady(state.current)) return;
   if (state.sideOff) toggleSide(true); // a timestamp click brings the player back
   if (window.matchMedia('(max-width: 1180px)').matches) $('side-inline').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (!f) { audioCtl.el.currentTime = sec; audioCtl.el.play().catch(() => {}); state.playerTime = sec; return; }
   const post = (func, args) => f.contentWindow.postMessage(JSON.stringify({ event: 'command', func, args }), '*');
   post('seekTo', [sec, true]); post('playVideo', []);
   state.playerTime = sec;
 }
-const tsBtn = (item) => (item && item.seconds != null && state.current && !isYT(state.current) ? `<span class="ts">${esc(item.timestamp)}</span>` : item && item.seconds != null ? `<button class="ts" data-seek="${item.seconds}" title="Play from ${esc(item.timestamp)}"><i data-lucide="play"></i>${esc(item.timestamp)}</button>` : '');
+const tsBtn = (item) => (item && item.seconds != null && state.current && !isYT(state.current) && !audioReady(state.current) ? `<span class="ts">${esc(item.timestamp)}</span>` : item && item.seconds != null ? `<button class="ts" data-seek="${item.seconds}" title="Play from ${esc(item.timestamp)}"><i data-lucide="play"></i>${esc(item.timestamp)}</button>` : '');
 
 /* ============================== Spaced repetition (SM-2) ============================== */
 const newPerDay = () => state.newPerDay || 10;
@@ -2487,6 +2520,7 @@ async function analyzeUpload(setStatus) {
     text = $('a-t-body').value;
     if (text.trim().length < 80) throw new Error('Paste at least a few sentences to work from.');
     if (reuse && (reuse.kind === 'file' || reuse.kind === 'web')) kind = reuse.kind;
+    if (reuse && reuse.kind === 'audio') { kind = 'audio'; audioLines = parseTranscriptText(text); }
   } else {
     const f = pending ? pending.file : $('a-doc').files[0];
     if (!f) throw new Error('Choose a file first.');
@@ -2496,6 +2530,7 @@ async function analyzeUpload(setStatus) {
     if (isAudioFile(f)) {
       kind = 'audio';
       audioLines = await transcribeAudio(f, setStatus);
+      if ($('a-keep').checked) state.keepAudio = f;
       notes.push('Gemini transcribed this recording, so the wording may differ slightly from what was said and the times are approximate. Quotes are checked against the transcript, not the audio.');
     } else if (ext === 'pdf' || f.type === 'application/pdf') {
       setStatus('Reading the PDF…');
@@ -2556,7 +2591,7 @@ function listenForRecording() {
 function setAnalyzeMode(mode) {
   state.srcMode = mode;
   document.querySelectorAll('#a-modes .chip').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
-  $('a-yt').hidden = mode !== 'youtube'; $('a-text').hidden = mode !== 'text'; $('a-filebox').hidden = mode !== 'file' || !!state.pendingAudio; $('a-rec').hidden = !(mode === 'file' && state.pendingAudio); $('a-web').hidden = mode !== 'web'; $('a-meta').hidden = mode === 'youtube';
+  $('a-yt').hidden = mode !== 'youtube'; $('a-text').hidden = mode !== 'text'; $('a-filebox').hidden = mode !== 'file' || !!state.pendingAudio; $('a-rec').hidden = !(mode === 'file' && state.pendingAudio); $('a-web').hidden = mode !== 'web'; $('a-meta').hidden = mode === 'youtube'; updateKeepRow();
   $('a-link-row').hidden = mode === 'web';
   $('a-url').required = mode === 'youtube'; $('a-w-url').required = mode === 'web';
 }
@@ -2631,8 +2666,13 @@ async function transcribeAudio(file, setStatus) {
 
 /* ============================== Analyze flow ============================== */
 let pendingAutoRun = false;
+function updateKeepRow() {
+  const f = state.srcMode === 'file' ? (state.pendingAudio?.file || $('a-doc').files[0]) : null;
+  $('a-keep-row').hidden = !(f && isAudioFile(f));
+  if (f) $('a-keep-size').textContent = `(about ${(f.size / 1048576).toFixed(1)} MB of storage)`;
+}
 function openAnalyze(url = '', reuse = null, handoff = null) {
-  state.reuseSource = null; state.pendingAudio = null; setAnalyzeMode('youtube');
+  state.reuseSource = null; state.pendingAudio = null; setAnalyzeMode('youtube'); $('a-keep').checked = true;
   ['a-t-body', 'a-t-title', 'a-t-link', 'a-t-date', 'a-w-url'].forEach((id) => { $(id).value = ''; });
   $('a-doc').value = '';
   $('a-url').value = url; $('a-status').textContent = ''; $('a-status').className = 'status';
@@ -2674,7 +2714,17 @@ async function submitAnalyze() {
       const known = state.pendingKnown && extractYoutubeId(state.pendingKnown.id) === urlId ? state.pendingKnown : null;
       v = await analyzeVideo({ url: $('a-url').value, description: $('a-desc').value.trim(), transcriptRaw: $('a-transcript').value.trim(), known }, setStatus);
     } else if (state.srcMode === 'web') v = await analyzeWeb(setStatus);
-    else v = await analyzeUpload(setStatus);
+    else { state.keepAudio = null; v = await analyzeUpload(setStatus); }
+    if (v.kind === 'audio') {
+      const keep = state.keepAudio || null, old = state.reuseSource;
+      if (keep) {
+        if (await DB.set('audio:' + v.id, keep)) v.hasAudio = true;
+        else toast("Couldn't keep the audio: browser storage is full. The transcript is saved.", 6000);
+      } else if (old && old.id === v.id && old.hasAudio) v.hasAudio = true; // re-analyzing from the transcript keeps the stored recording
+      else DB.del('audio:' + v.id); // same recording added again without keeping it: drop the old copy
+      if (audioCtl && audioCtl.id === v.id) { audioCtl.el.pause(); URL.revokeObjectURL(audioCtl.url); audioCtl = null; }
+    }
+    state.keepAudio = null;
     addToLibrary(v);
     $('dlg-analyze').close();
     state.tab = 'understand'; openVideo(v.id); updateDueBadge();
@@ -2849,6 +2899,8 @@ function deleteVideo(id) {
   const video = state.library[idx], saved = {}, savedSrs = {};
   ['notes', 'checks', 'stars', 'chats', 'quiz'].forEach((k) => { if (state[k][id]) saved[k] = state[k][id]; delete state[k][id]; persist(k); });
   Object.keys(state.srs).forEach((k) => { if (k.startsWith(id + ':')) { savedSrs[k] = state.srs[k]; delete state.srs[k]; } }); persist('srs');
+  let audioBlob = null;
+  if (video.hasAudio) DB.get('audio:' + id).then((b) => { audioBlob = b; DB.del('audio:' + id); });
   state.library.splice(idx, 1); persist('library'); state.compareSel.delete(id); updateDueBadge();
   if (state.current?.id === id) {
     const next = state.library[Math.min(idx, state.library.length - 1)];
@@ -2860,6 +2912,7 @@ function deleteVideo(id) {
     state.library.splice(Math.min(idx, state.library.length), 0, video); persist('library');
     Object.entries(saved).forEach(([k, val]) => { state[k][id] = val; persist(k); });
     Object.assign(state.srs, savedSrs); persist('srs');
+    if (audioBlob) DB.set('audio:' + id, audioBlob);
     updateDueBadge(); openVideo(id); toast('Restored');
   } });
 }
@@ -3129,6 +3182,7 @@ async function init() {
   placeSide();
   if (shared) handleShare(shared);
   else handleIncoming(handoff, extractYoutubeId(incoming));
+  $('a-doc').addEventListener('change', updateKeepRow);
   listenForRecording();
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
