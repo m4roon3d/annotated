@@ -171,6 +171,10 @@ h2.sec:first-child { margin-top: 0; }
 .row .small { font-size: 14px; color: var(--muted); margin: 4px 0 0; }
 .cat { font-size: 13px; color: var(--muted); }
 .vstat { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 10px; border: 1px solid currentColor; color: var(--muted); }
+.vstat.supported { color: var(--ok); } .vstat.mixed { color: var(--warn); } .vstat.disputed, .vstat.unsupported { color: var(--bad); }
+.chapter.skippable .ct, .chapter.skippable span:last-child { opacity: .55; }
+.chapter .skipchip { font-size: 11px; font-weight: 600; color: var(--warn); margin-left: 6px; }
+.chapter .valchip { font-size: 11px; font-weight: 600; color: var(--ok); margin-left: 6px; }
 .vstat.current { color: var(--ok); } .vstat.changed { color: var(--warn); } .vstat.deprecated, .vstat.removed { color: var(--bad); }
 .star { margin-left: auto; color: var(--faint); padding: 2px; }
 .star.on { color: var(--warn); }
@@ -957,11 +961,14 @@ function normalizeVideo(raw) {
     exercises: arr(v.exercises).map((x) => ({ id: str(x.id, 40) || 'ex-' + hash(str(x.task, 300)), task: str(x.task, 500), hint: str(x.hint, 300), solution: str(x.solution, 700) })).filter((x) => x.task),
     versionCheckedAt: Number(v.versionCheckedAt) > 0 ? Number(v.versionCheckedAt) : null,
     versionChecks: arr(v.versionChecks).map((c) => ({ tool: str(c.tool, 80), version: str(c.version, 40), claim: str(c.claim, 300), latest: str(c.latest, 60), status: VERSION_STATUS.includes(c.status) ? c.status : 'Unclear', note: str(c.note, 600), sources: srcList(c.sources), ...withTs(c) })).filter((c) => c.tool && c.claim),
+    claimsCheckedAt: Number(v.claimsCheckedAt) > 0 ? Number(v.claimsCheckedAt) : null,
+    claimChecks: arr(v.claimChecks).map((c) => ({ claim: str(c.claim, 300), by: str(c.by, 120), status: CLAIM_STATUS.includes(c.status) ? c.status : 'Unclear', note: str(c.note, 700), sources: srcList(c.sources), ...withTs(c) })).filter((c) => c.claim),
     furtherReading: arr(v.furtherReading).map((r) => ({ title: str(r.title, 200), why: str(r.why, 400), sources: srcList(r.sources).length ? srcList(r.sources) : [], suggestedUrl: arr(r.sources).length ? null : safeUrl(r.url || r.suggestedUrl) })).filter((r) => r.title),
     webQueries: arr(v.webQueries).map((q) => str(q, 200)).filter(Boolean),
     learningPath: { prerequisites: arr(v.learningPath?.prerequisites).map((x) => str(x, 200)).filter(Boolean), nextSteps: arr(v.learningPath?.nextSteps).map((x) => str(x, 200)).filter(Boolean) },
     quotes: arr(v.quotes).map((q) => ({ text: str(q.text, 500).replace(/^["“]|["”]$/g, ''), verified: q.verified === true ? true : q.verified === false ? false : null, ...withTs(q) })).filter((q) => q.text),
-    chapters: arr(v.chapters).map((c) => ({ title: str(c.title, 160), summary: str(c.summary, 400), ...withTs(c) })).filter((c) => c.title),
+    chapters: arr(v.chapters).map((c) => ({ title: str(c.title, 160), summary: str(c.summary, 400), value: ['Essential', 'Useful', 'Skippable'].includes(c.value) ? c.value : '', skip: ['Sponsor', 'Intro', 'Filler', 'Tangent'].includes(c.skip) ? c.skip : '', ...withTs(c) })).filter((c) => c.title),
+    shortPath: arr(v.shortPath).map((x) => ({ why: str(x.why, 300), ...withTs(x) })).filter((x) => x.why && x.seconds != null),
     transcript,
     flashcards: arr(v.flashcards).map((c) => ({ kind: ['fact', 'idea', 'who', 'apply', 'cloze'].includes(c.kind) ? c.kind : 'fact', q: str(c.q, 500), a: str(c.a, 1200), ...withTs(c) })).filter((c) => c.q && c.a),
     quiz: arr(v.quiz).map((q) => ({ q: str(q.q, 400), options: arr(q.options).map((o) => str(o, 200)).filter(Boolean).slice(0, 6), answer: Number(q.answer), explain: str(q.explain, 500) }))
@@ -1205,7 +1212,9 @@ const EXTRACT_SCHEMA = `{
 "versionedClaims": [{"tool": "library, framework, service or language", "version": "version or era the source says it is using, or empty", "claim": "the specific syntax, command, setting, limit or price it relies on", "timestamp": "MM:SS"}],
 "links": [{"title": "", "url": "https://…", "type": "Repo|Docs|Tool|Paper|Resource", "context": "why it was mentioned", "origin": "description|spoken|video"}],
 "quotes": [{"text": "verbatim words", "timestamp": "MM:SS"}],
-"chapters": [{"timestamp": "MM:SS", "title": "", "summary": ""}],
+"chapters": [{"timestamp": "MM:SS", "title": "", "summary": "", "value": "Essential|Useful|Skippable", "skip": "Sponsor|Intro|Filler|Tangent, or empty"}],
+"shortPath": [{"timestamp": "MM:SS", "why": "what the learner gets from this moment, one sentence"}],
+"claims": [{"claim": "the statement as made, one sentence", "by": "who said it", "timestamp": "MM:SS"}],
 "flashcards": [{"kind": "fact|idea|who|apply|cloze", "q": "", "a": "", "timestamp": "MM:SS"}],
 "tutorial": {"timeNeeded": "e.g. 20 minutes, or empty", "requirements": [{"item": "tool, account, file or prior knowledge needed first", "detail": "version, link or note"}], "steps": [{"title": "short imperative", "detail": "what to do and why, 1-2 sentences", "command": "exact command or code for this step, or empty", "timestamp": "MM:SS"}]},
 "mentions": [{"name": "", "kind": "Book|Tool|Person|Company|Course|Paper|Other", "by": "who mentioned it", "why": "why it came up, one sentence", "url": "https://… only if certain, else empty", "timestamp": "MM:SS"}],
@@ -1222,7 +1231,7 @@ async function extractPass(src, transcriptText) {
   const noun = SOURCE_KINDS[kind].noun;
   const existingCollections = collectionNames();
   const sizes = isShort
-    ? '- This is a short video, so keep it compact: 1-3 insights, 0-3 playbook items, 0-1 shifts, 0-1 quotes, 1 flashcard, 0-1 quiz questions, no chapters, no tutorial steps, mentions, glossary or exercises, and frameworks only if one is stated.'
+    ? '- This is a short video, so keep it compact: 1-3 insights, 0-3 playbook items, 0-1 shifts, 0-1 quotes, 1 flashcard, 0-1 quiz questions, no chapters, no shortPath, no tutorial steps, mentions, glossary or exercises, at most 1 claim, and frameworks only if one is stated.'
     : `- 4-8 insights, 3-8 playbook items, 2-4 shifts, 2-4 quotes, 4-6 quiz questions.${yt && duration > 2700 ? ' This is a long video: use up to 12 insights, and chapters every 5-10 minutes.' : ''}${!yt && transcriptText.length > 40000 ? ' This is a long text: use up to 12 insights.' : ''}`;
   const head = yt
     ? `You are building a study guide from a YouTube video for a curious, busy learner.
@@ -1244,6 +1253,9 @@ Rules:
 ${timed ? `- Timestamps are MM:SS or H:MM:SS and point to where the idea appears.${yt ? '' : ' Return an empty "chapters" array.'}` : '- This source has no timestamps: leave every "timestamp" empty and return an empty "chapters" array.'}
 - "code": copy commands, code and config exactly as shown${yt ? ' or spoken' : ''}. Empty array if none.
 - "versionedClaims": only for technical sources. Each item is one tool and the exact thing the ${noun} relies on that could go out of date (an import path, a command or flag, a config key, an API, a limit, a price). Give "version" only if the ${noun} states it or it is clear from what is shown. 0-8 items, empty array if the ${noun} is not technical.
+- "chapters" (video and audio only): rate each chapter's "value" for a learner. Give any sponsor read, advert, channel housekeeping, long intro or off-topic tangent its own chapter and mark it "Skippable" with the reason in "skip".
+- "shortPath" (video and audio only): 3-5 moments to watch or hear, in order, for someone with only five minutes. Empty for short videos.
+- "claims": checkable factual claims a listener might repeat to someone else: a statistic, a cause-and-effect statement, "studies show…", a historical or scientific fact. 0-6. Empty for opinions, tutorials, documentation, notes and short tips.
 - "links": every URL in the ${yt ? 'description' : 'text'} plus anything ${yt ? 'the speaker' : 'the author'} names that has a findable URL. Never invent URLs.
 - "quotes": exact words only.
 - "tutorial": only for a Tutorial, Documentation or how-to Article. "requirements" is what the learner needs before starting (tools with versions, accounts, files, repos, prior knowledge) and "timeNeeded" the time it takes if stated or clear. "steps" is the ordered sequence to follow along (5-12), each with its exact command or code when there is one. Use {"timeNeeded":"","requirements":[],"steps":[]} for anything else.
@@ -1320,6 +1332,64 @@ ${counts}`;
     else if (kind === 'NEXT' && a) res.learningPath.nextSteps.push(a);
   }
   return res;
+}
+
+// Pass 4: check factual claims (statistics, cause and effect, "studies show") against sources.
+const CLAIM_STATUS = ['Supported', 'Mixed', 'Disputed', 'Unsupported', 'Unclear'];
+async function claimPass(v, claims) {
+  const list = claims.slice(0, 6);
+  const prompt = `Today is ${todayKey()}. ${aNoun(nounOf(v))} titled "${v.title}" makes the claims below. For each one, use Google Search to check it against reliable sources: studies, official data, reputable reporting. Judge the claim as stated, not the speaker.
+${list.map((c, i) => `${i + 1}. ${c.claim}${c.by ? ` (said by ${c.by})` : ''}`).join('\n')}
+
+Reply with ONLY one line per item, in this format and nothing else:
+CLAIM|item number|Supported or Mixed or Disputed or Unsupported or Unclear|one or two sentences: what the evidence says, with numbers or dates where possible, and any missing context
+Use Unclear when you could not find a reliable source. Do not guess.`;
+  const r = await gemini({ contents: [{ role: 'user', parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0.1 } });
+  const g = r.grounding || {};
+  const chunks = arr(g.groundingChunks).map((c) => ({ title: str(c.web?.title, 120) || hostOf(c.web?.uri), url: safeUrl(c.web?.uri) }));
+  const supports = arr(g.groundingSupports).map((x) => ({ text: str(x.segment?.text, 2000), idx: arr(x.groundingChunkIndices) })).filter((x) => x.text);
+  const sourcesFor = (line) => {
+    const out = new Map();
+    for (const x of supports) {
+      const seg = x.text.replace(/^CLAIM\|/, '').trim();
+      if (seg.length < 8 || !(line.includes(seg) || seg.includes(line))) continue;
+      for (const i of x.idx) { const c = chunks[i]; if (c?.url && !out.has(c.url)) out.set(c.url, c); }
+    }
+    return [...out.values()].slice(0, 3);
+  };
+  const out = [];
+  for (const raw of r.text.split(/\r?\n/)) {
+    const line = raw.replace(/^[\s*\-•]+/, '').trim();
+    const [kind, n, status, ...rest] = line.split('|').map((x) => x.trim());
+    const c = list[Number(n) - 1];
+    if (kind !== 'CLAIM' || !c || out.some((o) => o.claim === c.claim)) continue;
+    const st = CLAIM_STATUS.find((x) => x.toLowerCase() === (status || '').toLowerCase()) || 'Unclear';
+    const note = rest.join('|').trim(), sources = sourcesFor(line.slice(line.indexOf(note)));
+    // A verdict with no source behind it is not shown as one.
+    out.push(sources.length || st === 'Unclear' ? { ...c, status: st, note, sources } : { ...c, status: 'Unclear', note: `No source found to back a verdict. ${note}`, sources });
+  }
+  return out;
+}
+async function checkClaims(v) {
+  const body = { title: v.title, type: v.contentType, summary: v.summary, insights: v.insights.map((i) => `${i.title}: ${i.body}`).slice(0, 14), quotes: v.quotes.map((q) => q.text).slice(0, 8), text: v.transcript.map((t) => t.text).join('\n').slice(0, 30000) };
+  const prompt = `This is the analysis of ${aNoun(nounOf(v))}. List the checkable factual claims a listener might repeat to someone else: a statistic, a cause-and-effect statement, "studies show…", a historical or scientific fact. Only what the source itself says. 0-6 items, an empty array for opinions, tutorials, documentation or notes. Return only JSON: {"claims": [{"claim": "", "by": "", "timestamp": "MM:SS or empty"}]}\n\n${JSON.stringify(body)}`;
+  const r = await gemini({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.2 } });
+  const claims = arr(parseJsonLoose(r.text).claims).map((c) => ({ claim: str(c.claim, 300), by: str(c.by, 120), ...tsOf(c) })).filter((c) => c.claim);
+  const checks = claims.length ? await claimPass(v, claims) : [];
+  v.claimChecks = normalizeVideo({ claimChecks: checks }).claimChecks;
+  v.claimsCheckedAt = Date.now();
+  persist('library');
+  return v.claimChecks;
+}
+async function checkOneClaims(v) {
+  if (!state.apiKey) { toast('Add a Gemini key in settings to check claims.'); return; }
+  if (state.busy) return;
+  toast('Checking claims…', 60000);
+  try {
+    const checks = await checkClaims(v);
+    if (state.current === v) renderUnderstand();
+    toast(checks.length ? `Checked ${checks.length} claims.` : 'No checkable claims found.', 4000);
+  } catch (e) { toast(`Couldn't check claims: ${e.message}`, 5000); }
 }
 
 // Pass 3: for sources that rely on specific tool versions or syntax, check each one against what is current.
@@ -1456,6 +1526,12 @@ async function analyzeSource(src, onStatus) {
     catch (e) { notesOnSource.push(`The version check didn't finish (${e.message}). Re-analyze to try again.`); }
   }
   if (!claims.length && Array.isArray(raw.versionedClaims)) v.versionCheckedAt = Date.now(); // checked: nothing version-specific to verify
+  const facts = arr(raw.claims).map((c) => ({ claim: str(c.claim, 300), by: str(c.by, 120), ...tsOf(c) })).filter((c) => c.claim);
+  if (facts.length) {
+    onStatus('Checking claims against sources…');
+    try { v.claimChecks = await claimPass(v, facts); v.claimsCheckedAt = Date.now(); }
+    catch (e) { notesOnSource.push(`The claim check didn't finish (${e.message}). Re-analyze to try again.`); }
+  } else if (Array.isArray(raw.claims)) v.claimsCheckedAt = Date.now();
   v.notesOnSource = notesOnSource;
   v.sourceLabel = `${yt ? (lines.length ? 'Transcript' : 'Video') : SOURCE_KINDS[kind].label} + web check, ${state.model}`;
   return v;
@@ -2040,6 +2116,16 @@ function renderUnderstand() {
   if (v.coreThesis) html.push(`<p class="thesis"><span class="hl${state.drawThesis ? ' draw' : ''}">${esc(v.coreThesis)}</span></p>`);
   state.drawThesis = false;
   if (v.summary) html.push(`<div class="prose"><p>${esc(v.summary)}</p></div>`);
+  if (v.shortPath.length && hasTime(v)) {
+    const skipSecs = v.chapters.reduce((t, c, i) => (c.value === 'Skippable' && c.seconds != null ? t + Math.max(0, ((v.chapters[i + 1]?.seconds ?? v.durationSeconds ?? c.seconds) - c.seconds)) : t), 0);
+    html.push(`<h2 class="sec">If you only have five minutes</h2><p class="sec-note">${v.shortPath.length} moments, in order.${skipSecs >= 60 && v.durationSeconds ? ` About ${Math.round(skipSecs / 60)} of the ${Math.round(v.durationSeconds / 60)} minutes are sponsors, filler or tangents.` : ''}</p><div class="list">${v.shortPath.map((x) => `<div class="row"><div class="row-head">${tsBtn(x)}</div><p class="body">${esc(x.why)}</p></div>`).join('')}</div>`);
+  }
+  if (v.claimChecks.length) {
+    const bad = v.claimChecks.filter((c) => c.status === 'Disputed' || c.status === 'Unsupported' || c.status === 'Mixed').length;
+    html.push(`<h2 class="sec">Claim check<span class="sec-n">${v.claimChecks.length}</span></h2><p class="sec-note">${bad ? `${bad} of ${v.claimChecks.length} claims are mixed, disputed or unsupported.` : 'The claims checked held up.'} Checked against the web ${v.claimsCheckedAt ? new Date(v.claimsCheckedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : 'when it was analyzed'}. A verdict is only shown when a source backs it. <button class="btn btn-quiet btn-sm" data-action="check-claims">Check again</button></p><div class="list">${v.claimChecks.map((c) => `<div class="row"><div class="row-head">${tsBtn(c)}<span class="vstat ${esc(c.status.toLowerCase())}">${esc(c.status)}</span>${c.by ? `<span class="cat">${esc(c.by)}</span>` : ''}</div><p class="body">${esc(c.claim)}</p>${c.note ? `<p class="small">${esc(c.note)}</p>` : ''}${c.status === 'Unclear' && !c.sources.length ? '' : sourcesHtml(c.sources)}</div>`).join('')}</div>`);
+  } else if (!v.sample && !['Tutorial', 'Documentation', 'Notes', 'Short tip', ''].includes(v.contentType) && !v.isShort) {
+    html.push(`<h2 class="sec">Claim check</h2><p class="sec-note">${v.claimsCheckedAt ? `No checkable claims found in this ${nounOf(v)}.` : `Checks statistics and "studies show" claims against sources.`}</p><p><button class="btn btn-sm" data-action="check-claims">${v.claimsCheckedAt ? 'Check again' : 'Check claims'}</button></p>`);
+  }
 
   if (v.mentions.length) {
     html.push(`<h2 class="sec">Mentioned<span class="sec-n">${v.mentions.length}</span></h2><p class="sec-note">Books, tools and people named in this ${nounOf(v)}. Star one to save it to your reading list.</p><div>`);
@@ -2341,7 +2427,7 @@ function renderNotes() {
 }
 function renderChapters() {
   const v = state.current;
-  $('chapters-list').innerHTML = v.chapters.map((c) => `<button class="chapter" data-seek="${c.seconds ?? 0}"><span class="ts">${esc(c.timestamp || '00:00')}</span><span><span class="ct" style="font-weight:600">${esc(c.title)}</span>${c.summary ? `<br><span style="color:var(--muted)">${esc(c.summary)}</span>` : ''}</span></button>`).join('') || '<p class="sec-note" style="font-size:13px">No chapters.</p>';
+  $('chapters-list').innerHTML = v.chapters.map((c) => `<button class="chapter${c.value === 'Skippable' ? ' skippable' : ''}" data-seek="${c.seconds ?? 0}"><span class="ts">${esc(c.timestamp || '00:00')}</span><span><span class="ct" style="font-weight:600">${esc(c.title)}</span>${c.skip ? `<span class="skipchip">Skip: ${esc(c.skip)}</span>` : c.value === 'Essential' ? '<span class="valchip">Essential</span>' : ''}${c.summary ? `<br><span style="color:var(--muted)">${esc(c.summary)}</span>` : ''}</span></button>`).join('') || '<p class="sec-note" style="font-size:13px">No chapters.</p>';
 }
 
 /* ============================== Library & search ============================== */
@@ -2465,6 +2551,8 @@ function toMarkdown(v) {
   if (v.playbook.length) L.push('', '## Playbook', ...v.playbook.map((p) => `- [${checks[p.id] ? 'x' : ' '}] ${p.when ? `*When ${p.when.replace(/^when\s+/i, '')}:* ` : ''}${p.do}`));
   if (v.code.length) v.code.forEach((c, i) => { if (i === 0) L.push('', '## Code and commands'); L.push('', `${at(c)}${c.label}`, '```' + c.lang, c.snippet, '```'); });
   if (v.links.length) L.push('', '## Links', ...v.links.map((l) => `- [${l.title || l.url}](${l.url}) (${ORIGIN_LABEL[l.origin]})`));
+  if (v.shortPath.length && hasTime(v)) L.push('', '## If you only have five minutes', ...v.shortPath.map((x) => `- ${at(x)}${x.why}`));
+  if (v.claimChecks.length) L.push('', '## Claim check', ...v.claimChecks.map((c) => `- **${c.status}:** ${c.claim}${c.by ? ` (${c.by})` : ''} ${c.note}${c.sources.length ? ' ' + c.sources.map((x) => `[${x.title}](${x.url})`).join(' ') : ''}`));
   if (v.tutorial.requirements.length) L.push('', '## Before you start', ...v.tutorial.requirements.map((r) => `- ${r.item}${r.detail ? ` (${r.detail})` : ''}`));
   if (v.tutorial.steps.length) { L.push('', '## Follow along'); v.tutorial.steps.forEach((x, i) => { L.push(`${i + 1}. [${checks[x.id] ? 'x' : ' '}] **${x.title}** ${x.detail}`); if (x.command) L.push('   ```', ...x.command.split('\n').map((l) => '   ' + l), '   ```'); }); }
   if (v.mentions.length) L.push('', '## Mentioned', ...v.mentions.map((m) => `- **${m.name}** (${m.kind})${m.by ? ` ${m.by}:` : ''} ${m.why}${m.url ? ` ${m.url}` : ''}`));
@@ -3077,6 +3165,7 @@ document.addEventListener('click', (e) => {
     case 'toggle-group': state.collapsed[el.dataset.g] = !state.collapsed[el.dataset.g]; if (!state.collapsed[el.dataset.g]) delete state.collapsed[el.dataset.g]; ls.set('td_collapsed', JSON.stringify(state.collapsed)); renderLibrary(); break;
     case 'rename-group': renameCollection(el.dataset.g); break;
     case 'organize': organizeLibrary(); break;
+    case 'check-claims': if (state.current) checkOneClaims(state.current); break;
     case 'copy-text': copyText(el.dataset.text, 'Command copied'); break;
     case 'glossary-cards': {
       const have = new Set(v.flashcards.map((c) => c.q)); let n = 0;
