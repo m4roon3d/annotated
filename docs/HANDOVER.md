@@ -154,3 +154,10 @@ For technical sources the extraction pass also returns `versionedClaims` (tool, 
 
 ## Checking versions after the fact
 `checkVersions(v)` re-finds the tools and syntax from a stored analysis (summary, insights, code, first 30k characters of text) and runs the same `versionPass`. It sets `versionCheckedAt`, so an item checked with nothing to verify is not retried. The Act tab has "Check versions" / "Check again", and the badge-check button in the library header (`checkAllVersions`) runs every unchecked, non-sample item one after another after a confirm toast (about two Gemini calls each, stops after three failures in a row).
+
+## Tutorial, podcast and study extras (extraction schema)
+The same extraction call now also returns `tutorial` (`timeNeeded`, `requirements`, ordered `steps` with commands), `mentions` (books, tools, people with who/why, optional url), `glossary`, `exercises`, and a `cloze` flashcard kind (a "_____" blank). All are normalized in `normalizeVideo` and default to empty, so older items simply don't show them until re-analyzed. Shorts skip them.
+- Act tab: **Before you start**, **Follow along** (steps tick off through `state.checks` like the Playbook, commands have Copy) and **Practice** (answers hidden in `<details>`).
+- Understand tab: **Mentioned** (the star saves into `state.stars` under the mention id) and **Glossary** (a button turns terms into "What is X?" flashcards, no duplicates).
+- **Reading list**: nav item and dialog (`savedMentions`, `openReadingList`) listing every starred mention across the library. It reuses `state.stars`, so no new storage key.
+- The Markdown export includes the new sections.
