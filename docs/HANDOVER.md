@@ -154,3 +154,7 @@ For technical sources the extraction pass also returns `versionedClaims` (tool, 
 
 ## Checking versions after the fact
 `checkVersions(v)` re-finds the tools and syntax from a stored analysis (summary, insights, code, first 30k characters of text) and runs the same `versionPass`. It sets `versionCheckedAt`, so an item checked with nothing to verify is not retried. The Act tab has "Check versions" / "Check again", and the badge-check button in the library header (`checkAllVersions`) runs every unchecked, non-sample item one after another after a confirm toast (about two Gemini calls each, stops after three failures in a row).
+
+## Connections and whole-library export
+- **Related in your library** (Understand tab): `relatedItems` scores other items locally, with no Gemini call: same collection, shared mentions or tools (`mentions` and `versionChecks`), shared link URLs and overlapping topic words; items below a score of 3 are not shown. "Compare with these" fills `state.compareSel` and reuses `runCompare`.
+- **Export your whole library** (download button in the library header): all active flashcards as one Anki CSV (Basic cards, deduplicated, collection as tag; turned-off cards are skipped), an Obsidian vault as a zip (`makeZip` is a small stored-ZIP writer; one note per item under its collection, `Index.md`, a `Reading list.md` of starred mentions, and `## Related` wikilinks), or everything as JSON. Samples are left out and kept audio is not included.

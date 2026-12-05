@@ -469,6 +469,7 @@ dialog[open]::backdrop { animation: fadeIn 0.2s ease-out; }
       <label class="sr" for="lib-group">Group library by</label>
       <select id="lib-group" class="lib-group-select" title="Group library by"><option value="collection">Collections</option><option value="type">Types</option><option value="recent">Recent</option></select>
       <button class="btn btn-quiet btn-icon btn-xs" data-action="organize" title="Organize library into collections" aria-label="Organize library into collections"><i data-lucide="sparkles"></i></button>
+      <button class="btn btn-quiet btn-icon btn-xs" data-action="open-exportall" title="Export your whole library" aria-label="Export your whole library"><i data-lucide="download"></i></button>
       <button class="btn btn-quiet btn-icon btn-xs" data-action="check-all-versions" title="Check every item for outdated tools and syntax" aria-label="Check every item for outdated tools and syntax"><i data-lucide="badge-check"></i></button>
       <button class="btn btn-quiet btn-sm" id="btn-compare" data-action="toggle-compare">Select</button>
     </div>
@@ -709,6 +710,18 @@ dialog[open]::backdrop { animation: fadeIn 0.2s ease-out; }
 <dialog id="dlg-compare" style="width:min(760px,calc(100vw - 32px))">
   <div class="dlg-head"><h2 id="compare-title">How these videos compare</h2><button type="button" class="btn btn-quiet btn-sm" data-action="close-dialog" aria-label="Close"><i data-lucide="x"></i></button></div>
   <div class="dlg-body" id="compare-body"></div>
+</dialog>
+
+<!-- Export all -->
+<dialog id="dlg-exportall">
+  <div class="dlg-head"><h2>Export your library</h2><button type="button" class="btn btn-quiet btn-sm" data-action="close-dialog" aria-label="Close"><i data-lucide="x"></i></button></div>
+  <div class="dlg-body">
+    <p class="sec-note" style="margin:0">Everything in your library at once. Samples are left out.</p>
+    <button class="btn" data-action="export-all" data-kind="anki"><i data-lucide="layers"></i>All flashcards for Anki (CSV)</button>
+    <button class="btn" data-action="export-all" data-kind="vault"><i data-lucide="gem"></i>Obsidian vault (zip, linked notes)</button>
+    <button class="btn" data-action="export-all" data-kind="json"><i data-lucide="braces"></i>Everything as JSON</button>
+    <p class="sec-note" style="margin:0;font-size:13px">Flashcards you turned off are skipped. Anki imports the CSV as Basic cards, with the collection as a tag. Kept audio is not included in any export.</p>
+  </div>
 </dialog>
 
 <!-- Saved queue -->
@@ -2031,6 +2044,10 @@ function renderUnderstand() {
     html.push(`<h2 class="sec">In their words</h2><p class="sec-note">${checked ? 'Each quote was found word for word in the transcript.' : 'Not checked against a transcript, so wording may differ slightly.'}</p>`);
     v.quotes.forEach((q) => html.push(`<blockquote class="q">${esc(q.text)}<div class="q-foot">${tsBtn(q)}<button class="btn btn-quiet btn-sm" data-action="copy-quote" data-text="${esc(`"${q.text}" — ${v.channel}${q.timestamp ? ` (${q.timestamp})` : ''}`)}"><i data-lucide="copy"></i>Copy</button></div></blockquote>`));
   }
+  const rel = relatedItems(v);
+  if (rel.length) {
+    html.push(`<h2 class="sec">Related in your library<span class="sec-n">${rel.length}</span></h2><div class="list">${rel.map((r) => `<div class="row"><button class="btn btn-quiet btn-sm" data-action="open-video" data-vid="${esc(r.o.id)}"><b>${esc(r.o.title.length > 60 ? r.o.title.slice(0, 58) + '…' : r.o.title)}</b></button><p class="small" style="margin:2px 0 0">${esc(r.reasons.slice(0, 2).join(' · '))}</p></div>`).join('')}</div>${state.apiKey ? `<p><button class="btn btn-sm" data-action="compare-related">Compare with these (where they agree and differ)</button></p>` : ''}`);
+  }
   $('panel-understand').innerHTML = html.join('');
   renderRecapBar();
   icons();
@@ -2419,6 +2436,90 @@ function toMarkdown(v) {
   if (v.quotes.length) L.push('', '## Quotes', ...v.quotes.map((q) => `> ${q.text} ${q.timestamp ? `(${q.timestamp})` : ''}`));
   if (notes.length) L.push('', '## My notes', ...notes.map((n) => `- ${at(n)}${n.text}`));
   return L.join('\n');
+}
+/* ---- Connections between library items (local, no Gemini) ---- */
+const STOP = new Set('the a an and or of to in on for with is are was were be this that it as at by from how what why when your you we they their about into more not can will just than then them these those have has had its our out all any one two use using used new get make like very much also over such only other some most'.split(' '));
+const wordsOf = (v) => new Set([v.title, v.topic, ...v.insights.map((i) => i.title), ...arr(v.glossary).map((g) => g.term)].join(' ').toLowerCase().match(/[a-z][a-z0-9+#.-]{3,}/g)?.filter((w) => !STOP.has(w)) || []);
+const mentionNames = (v) => new Set([...arr(v.mentions).map((m) => m.name), ...v.versionChecks.map((c) => c.tool)].map((x) => x.toLowerCase().trim()).filter(Boolean));
+function relatedItems(v, limit = 4) {
+  const w = wordsOf(v), m = mentionNames(v), urls = new Set(v.links.map((l) => l.url));
+  return state.library.filter((o) => o.id !== v.id && !o.sample).map((o) => {
+    const reasons = []; let score = 0;
+    if (v.topic && o.topic === v.topic) { score += 2; reasons.push(`Same collection: ${v.topic}`); }
+    const sm = [...mentionNames(o)].filter((x) => m.has(x));
+    if (sm.length) { score += Math.min(sm.length, 3) * 2; reasons.push(`Both cover ${sm.slice(0, 3).join(', ')}`); }
+    const su = o.links.filter((l) => urls.has(l.url));
+    if (su.length) { score += Math.min(su.length, 3); reasons.push(`${su.length} shared ${su.length === 1 ? 'link' : 'links'}`); }
+    const sw = [...wordsOf(o)].filter((x) => w.has(x));
+    if (sw.length >= 3) { score += Math.min(sw.length, 6) / 2; reasons.push(`Shared topics: ${sw.slice(0, 4).join(', ')}`); }
+    return { o, score, reasons };
+  }).filter((x) => x.score >= 3).sort((a, b) => b.score - a.score).slice(0, limit);
+}
+
+/* ---- Export the whole library ---- */
+const slugOf = (t, fb = 'item') => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || fb;
+const noteName = (v) => (v.title.replace(/[\\/:*?"<>|#^[\]]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || v.id);
+const crcTable = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = (b) => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = crcTable[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+// Minimal ZIP writer (stored, no compression): files is [{ name, text }].
+function makeZip(files) {
+  const enc = new TextEncoder(), parts = [], central = []; let offset = 0;
+  const now = new Date(), dt = ((now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1)), dd = (((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate());
+  for (const f of files) {
+    const name = enc.encode(f.name), data = enc.encode(f.text), crc = crc32(data);
+    const head = new DataView(new ArrayBuffer(30));
+    head.setUint32(0, 0x04034b50, true); head.setUint16(4, 20, true); head.setUint16(6, 0x0800, true); head.setUint16(8, 0, true); head.setUint16(10, dt, true); head.setUint16(12, dd, true);
+    head.setUint32(14, crc, true); head.setUint32(18, data.length, true); head.setUint32(22, data.length, true); head.setUint16(26, name.length, true); head.setUint16(28, 0, true);
+    parts.push(head.buffer, name, data);
+    const cen = new DataView(new ArrayBuffer(46));
+    cen.setUint32(0, 0x02014b50, true); cen.setUint16(4, 20, true); cen.setUint16(6, 20, true); cen.setUint16(8, 0x0800, true); cen.setUint16(10, 0, true); cen.setUint16(12, dt, true); cen.setUint16(14, dd, true);
+    cen.setUint32(16, crc, true); cen.setUint32(20, data.length, true); cen.setUint32(24, data.length, true); cen.setUint16(28, name.length, true); cen.setUint32(42, offset, true);
+    central.push(cen.buffer, name);
+    offset += 30 + name.length + data.length;
+  }
+  const cdSize = central.reduce((t, b) => t + (b.byteLength ?? b.length), 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, end.buffer], { type: 'application/zip' });
+}
+function vaultFiles() {
+  const lib = state.library.filter((v) => !v.sample), used = new Set(), names = new Map();
+  lib.forEach((v) => { let n = noteName(v), i = 2; while (used.has(n.toLowerCase())) n = `${noteName(v)} ${i++}`; used.add(n.toLowerCase()); names.set(v.id, n); });
+  const files = lib.map((v) => {
+    const fm = ['---', `title: "${v.title.replace(/"/g, '\\"')}"`, `source: ${v.url || v.fileName || SOURCE_KINDS[kindOf(v)].label}`, `tags: [${isYT(v) ? 'youtube' : kindOf(v)}, ${slugOf(v.topic, 'notes')}]`, `analyzed: ${v.analyzedAt ? new Date(v.analyzedAt).toISOString().slice(0, 10) : ''}`, '---', ''].join('\n');
+    const rel = relatedItems(v, 5);
+    const body = toMarkdown(v, true) + (rel.length ? '\n\n## Related\n' + rel.map((r) => `- [[${names.get(r.o.id)}]] (${r.reasons[0]})`).join('\n') : '');
+    return { name: `annotated/${(v.topic || 'Notes').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Notes'}/${names.get(v.id)}.md`, text: fm + body + '\n' };
+  });
+  const groups = {}; lib.forEach((v) => (groups[v.topic || 'Notes'] ||= []).push(v));
+  const index = ['# annotated', '', `${lib.length} items, exported ${new Date().toISOString().slice(0, 10)}.`, ...Object.keys(groups).sort().flatMap((g) => ['', `## ${g}`, ...groups[g].map((v) => `- [[${names.get(v.id)}]]`)])].join('\n');
+  files.push({ name: 'annotated/Index.md', text: index + '\n' });
+  const saved = lib.flatMap((v) => arr(v.mentions).filter((m) => (state.stars[v.id] || {})[m.id]).map((m) => ({ v, m })));
+  if (saved.length) files.push({ name: 'annotated/Reading list.md', text: ['# Reading list', '', ...saved.map(({ v, m }) => `- **${m.name}** (${m.kind})${m.by ? ` ${m.by}:` : ''} ${m.why}${m.url ? ` ${m.url}` : ''} from [[${names.get(v.id)}]]`)].join('\n') + '\n' });
+  return files;
+}
+function exportAll(kind) {
+  $('dlg-exportall').close();
+  const lib = state.library.filter((v) => !v.sample);
+  if (!lib.length) { toast('Nothing to export yet.'); return; }
+  const day = todayKey();
+  if (kind === 'anki') {
+    const q = (x) => `"${String(x).replace(/"/g, '""')}"`, seen = new Set(), rows = [];
+    for (const c of activeCards()) {
+      if (c.video.sample || seen.has(c.card.q)) continue; seen.add(c.card.q);
+      rows.push([q(c.card.q), q(c.card.a + (c.card.seconds != null && isYT(c.video) ? ` (${c.video.url}&t=${c.card.seconds}s)` : '')), q(`annotated ${slugOf(c.video.topic, 'notes')}`)].join(','));
+    }
+    if (!rows.length) { toast('No flashcards to export.'); return; }
+    download(`annotated-cards-${day}.csv`, ['#separator:comma', '#columns:Front,Back,Tags', ...rows].join('\n'), 'text/csv');
+    toast(`Exported ${rows.length} cards.`);
+  } else if (kind === 'vault') {
+    const files = vaultFiles(); const a = document.createElement('a');
+    a.href = URL.createObjectURL(makeZip(files)); a.download = `annotated-vault-${day}.zip`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast(`Exported ${lib.length} notes. Unzip into your Obsidian vault.`);
+  } else if (kind === 'json') {
+    download(`annotated-library-${day}.json`, JSON.stringify({ exported: day, items: lib, notes: state.notes, stars: state.stars, checks: state.checks }, null, 1), 'application/json');
+    toast('Exported your library. Kept audio is not included.');
+  }
 }
 function doExport(kind) {
   const v = state.current; $('export-menu').open = false;
@@ -3013,6 +3114,9 @@ document.addEventListener('click', (e) => {
     case 'toggle-group': state.collapsed[el.dataset.g] = !state.collapsed[el.dataset.g]; if (!state.collapsed[el.dataset.g]) delete state.collapsed[el.dataset.g]; ls.set('td_collapsed', JSON.stringify(state.collapsed)); renderLibrary(); break;
     case 'rename-group': renameCollection(el.dataset.g); break;
     case 'organize': organizeLibrary(); break;
+    case 'open-exportall': $('dlg-exportall').showModal(); break;
+    case 'export-all': exportAll(el.dataset.kind); break;
+    case 'compare-related': { state.compareSel = new Set([v.id, ...relatedItems(v).map((r) => r.o.id)]); runCompare(); break; }
     case 'check-versions': if (state.current) checkOneVersion(state.current); break;
     case 'check-all-versions': checkAllVersions(); break;
     case 'hands-free': if (state.handsFree === el.dataset.box) stopHandsFree(); else { stopHandsFree(); startHandsFree(el.dataset.box); } break;
