@@ -169,3 +169,12 @@ The same extraction call now also returns `tutorial` (`timeNeeded`, `requirement
 - Understand tab: **Mentioned** (the star saves into `state.stars` under the mention id) and **Glossary** (a button turns terms into "What is X?" flashcards, no duplicates).
 - **Reading list**: nav item and dialog (`savedMentions`, `openReadingList`) listing every starred mention across the library. It reuses `state.stars`, so no new storage key.
 - The Markdown export includes the new sections.
+
+## Agents (library, Go deeper, Find sources)
+All three run in the browser on the person's Gemini key through one loop, `runAgent`, which uses `geminiRaw` with `functionDeclarations` (`gemini()` drops function-call parts). Limits: `maxSteps` per profile (8, 8, 10), at most 4 tool calls per turn, tool results cut to 7000 characters, 6 web searches, 4 page reads and 2 version checks per run. On the last step `functionCallingConfig.mode` is `NONE`, so the model must answer. Stop aborts through an `AbortController`.
+- **Profiles** (`AGENT_PROFILES`): `library` (nav "Ask your library": `list_library`, `search_library`, `read_item`, `propose_flashcards`, `check_versions`), `deeper` ("Go deeper" buttons on mentions, claims and tutorial steps: `web_search`, plus `read_page` when a page reader is set), `intake` (nav "Find sources": `web_search`, `check_library`, `propose_sources`).
+- **`web_search` is a separate grounded `gemini()` call** (`google_search` cannot be combined with function declarations in one request). It returns text plus source links, which the dialog lists under "Looked at".
+- **Nothing is written without approval.** Tools that would change data only push to `ctx.proposals`; the dialog shows them with checkboxes and `applyAgentProposal` writes the selected ones. Flashcards go into the item; sources go into `state.queue` as pending, and nothing is analyzed until "Analyze" in Saved to analyze.
+- **`propose_sources` verifies links**: YouTube ids are checked with oEmbed (`fetchMeta`), articles are fetched through the page reader when set (otherwise marked "not checked" and not selectable), items already in the library or queue are rejected. Rejections go back to the model so it can replace them.
+- The conversation is in memory only (`agentSes`); closing the dialog ends it. The background "curator" idea needs a backend and is not built.
+- Test: `tools/test13.js` (scripted function-call responses).
