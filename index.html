@@ -251,6 +251,11 @@ details.how summary { cursor: pointer; }
 
 /* Chat */
 .chat { display: flex; flex-direction: column; gap: 14px; margin-bottom: 16px; }
+.agent-chat { display: flex; flex-direction: column; gap: 12px; margin: 12px 0; max-height: 52vh; overflow-y: auto; }
+.trace { font-size: 13px; color: var(--muted); margin-bottom: 8px; } .trace summary { cursor: pointer; } .trace .tr { padding: 2px 0 2px 4px; } .trace .tr.failed { color: var(--warn); }
+.prop { border: 1px solid var(--rule); border-radius: var(--r-md); padding: 10px 12px; margin-top: 10px; background: var(--paper); } .prop-h { margin-bottom: 6px; } .prop-f { margin-top: 8px; } .prop.done { color: var(--muted); font-size: 14px; }
+.pick { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; font-size: 14px; line-height: 1.5; cursor: pointer; } .pick input { margin-top: 4px; }
+.deeper { margin-left: 6px; }
 .msg { max-width: 88%; padding: 12px 14px; border-radius: var(--r-md); font-size: 15px; line-height: 1.6; white-space: pre-wrap; }
 .msg.user { align-self: flex-end; background: var(--ink); color: var(--paper); }
 .msg.bot { align-self: flex-start; background: var(--surface); border: 1px solid var(--rule); }
@@ -468,6 +473,8 @@ dialog[open]::backdrop { animation: fadeIn 0.2s ease-out; }
     </div>
     <div class="rail-block">
       <button class="navitem" id="nav-today" data-action="show-today"><i data-lucide="calendar-check"></i>Today's review<span class="count zero" id="due-count">0</span></button>
+      <button class="navitem" data-action="agent-open" data-profile="library"><i data-lucide="sparkles"></i>Ask your library</button>
+      <button class="navitem" data-action="agent-open" data-profile="intake"><i data-lucide="compass"></i>Find sources</button>
       <button class="navitem" id="nav-reading" data-action="reading-list" hidden><i data-lucide="bookmark"></i>Reading list<span class="count" id="reading-count">0</span></button>
       <button class="navitem" id="nav-queue" data-action="open-queue" hidden><i data-lucide="inbox"></i>Saved to analyze<span class="count" id="queue-count">0</span></button>
     </div>
@@ -740,6 +747,21 @@ dialog[open]::backdrop { animation: fadeIn 0.2s ease-out; }
 <dialog id="dlg-reading">
   <div class="dlg-head"><h2>Reading list</h2><button type="button" class="btn btn-quiet btn-sm" data-action="close-dialog" aria-label="Close"><i data-lucide="x"></i></button></div>
   <div class="dlg-body"><p class="sec-note" style="margin:0">Books, tools and people you starred under "Mentioned".</p><div id="reading-body"></div></div>
+</dialog>
+
+<!-- Agents -->
+<dialog id="dlg-agent" class="wide">
+  <div class="dlg-head"><h2 id="agent-title">Agent</h2><button type="button" class="btn btn-quiet btn-sm" data-action="agent-close" aria-label="Close"><i data-lucide="x"></i></button></div>
+  <div class="dlg-body">
+    <p class="sec-note" id="agent-note" style="margin:0"></p>
+    <div id="agent-chat" class="agent-chat" aria-live="polite"></div>
+    <form class="composer" id="agent-form">
+      <label class="sr" for="agent-input">Your message</label>
+      <input id="agent-input" type="text" autocomplete="off" />
+      <button class="btn btn-primary" id="agent-send" type="submit">Send</button>
+      <button class="btn" id="agent-stop" type="button" data-action="agent-stop" hidden>Stop</button>
+    </form>
+  </div>
 </dialog>
 
 <!-- Saved queue -->
@@ -2135,14 +2157,14 @@ function renderUnderstand() {
   }
   if (v.claimChecks.length) {
     const bad = v.claimChecks.filter((c) => c.status === 'Disputed' || c.status === 'Unsupported' || c.status === 'Mixed').length;
-    html.push(`<h2 class="sec">Claim check<span class="sec-n">${v.claimChecks.length}</span></h2><p class="sec-note">${bad ? `${bad} of ${v.claimChecks.length} claims are mixed, disputed or unsupported.` : 'The claims checked held up.'} Checked against the web ${v.claimsCheckedAt ? new Date(v.claimsCheckedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : 'when it was analyzed'}. A verdict is only shown when a source backs it. <button class="btn btn-quiet btn-sm" data-action="check-claims">Check again</button></p><div class="list">${v.claimChecks.map((c) => `<div class="row"><div class="row-head">${tsBtn(c)}<span class="vstat ${esc(c.status.toLowerCase())}">${esc(c.status)}</span>${c.by ? `<span class="cat">${esc(c.by)}</span>` : ''}</div><p class="body">${esc(c.claim)}</p>${c.note ? `<p class="small">${esc(c.note)}</p>` : ''}${c.status === 'Unclear' && !c.sources.length ? '' : sourcesHtml(c.sources)}</div>`).join('')}</div>`);
+    html.push(`<h2 class="sec">Claim check<span class="sec-n">${v.claimChecks.length}</span></h2><p class="sec-note">${bad ? `${bad} of ${v.claimChecks.length} claims are mixed, disputed or unsupported.` : 'The claims checked held up.'} Checked against the web ${v.claimsCheckedAt ? new Date(v.claimsCheckedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : 'when it was analyzed'}. A verdict is only shown when a source backs it. <button class="btn btn-quiet btn-sm" data-action="check-claims">Check again</button></p><div class="list">${v.claimChecks.map((c) => `<div class="row"><div class="row-head">${tsBtn(c)}<span class="vstat ${esc(c.status.toLowerCase())}">${esc(c.status)}</span>${c.by ? `<span class="cat">${esc(c.by)}</span>` : ''}</div><p class="body">${esc(c.claim)}</p>${c.note ? `<p class="small">${esc(c.note)}</p>` : ''}<button class="btn btn-quiet btn-sm deeper" data-action="go-deeper" data-kind="claim" data-text="${esc(c.claim)}"><i data-lucide="telescope"></i>Go deeper</button>${c.status === 'Unclear' && !c.sources.length ? '' : sourcesHtml(c.sources)}</div>`).join('')}</div>`);
   } else if (!v.sample && !['Tutorial', 'Documentation', 'Notes', 'Short tip', ''].includes(v.contentType) && !v.isShort) {
     html.push(`<h2 class="sec">Claim check</h2><p class="sec-note">${v.claimsCheckedAt ? `No checkable claims found in this ${nounOf(v)}.` : `Checks statistics and "studies show" claims against sources.`}</p><p><button class="btn btn-sm" data-action="check-claims">${v.claimsCheckedAt ? 'Check again' : 'Check claims'}</button></p>`);
   }
 
   if (v.mentions.length) {
     html.push(`<h2 class="sec">Mentioned<span class="sec-n">${v.mentions.length}</span></h2><p class="sec-note">Books, tools and people named in this ${nounOf(v)}. Star one to save it to your reading list.</p><div>`);
-    v.mentions.forEach((m) => html.push(`<div class="mention"><span class="mk">${esc(m.kind)}</span><div style="flex:1;min-width:0"><div>${m.url ? `<a class="lt" href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${esc(m.name)}</a>` : `<b>${esc(m.name)}</b>`} ${tsBtn(m)}</div><p class="small" style="margin:2px 0 0">${[m.by && `<span>${esc(m.by)}:</span>`, esc(m.why)].filter(Boolean).join(' ')}</p></div><button class="star ${stars[m.id] ? 'on' : ''}${state.justStarred === m.id ? ' pop' : ''}" data-action="star" data-id="${esc(m.id)}" aria-label="${stars[m.id] ? 'Remove from' : 'Save to'} reading list" aria-pressed="${!!stars[m.id]}"><i data-lucide="star"></i></button></div>`));
+    v.mentions.forEach((m) => html.push(`<div class="mention"><span class="mk">${esc(m.kind)}</span><div style="flex:1;min-width:0"><div>${m.url ? `<a class="lt" href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${esc(m.name)}</a>` : `<b>${esc(m.name)}</b>`} ${tsBtn(m)}</div><p class="small" style="margin:2px 0 0">${[m.by && `<span>${esc(m.by)}:</span>`, esc(m.why)].filter(Boolean).join(' ')}</p><p style="margin:4px 0 0"><button class="btn btn-quiet btn-sm deeper" data-action="go-deeper" data-kind="mention" data-text="${esc(m.name)}"><i data-lucide="telescope"></i>Go deeper</button></p></div><button class="star ${stars[m.id] ? 'on' : ''}${state.justStarred === m.id ? ' pop' : ''}" data-action="star" data-id="${esc(m.id)}" aria-label="${stars[m.id] ? 'Remove from' : 'Save to'} reading list" aria-pressed="${!!stars[m.id]}"><i data-lucide="star"></i></button></div>`));
     html.push('</div>');
   }
   if (v.glossary.length) {
@@ -2194,7 +2216,7 @@ function renderAct() {
   if (tu.steps.length) {
     const sd = tu.steps.filter((x) => checks[x.id]).length;
     html.push(`<h2 class="sec">Follow along</h2><p class="sec-note">${sd} of ${tu.steps.length} steps done</p><div class="progress"><div style="width:${Math.round((sd / tu.steps.length) * 100)}%"></div></div><div>`);
-    tu.steps.forEach((x, i) => html.push(`<label class="check ${checks[x.id] ? 'done' : ''}${state.justChecked === x.id ? ' just' : ''}"><input type="checkbox" data-action="check" data-id="${esc(x.id)}" ${checks[x.id] ? 'checked' : ''} /><div class="step-body"><div class="do"><span>${i + 1}. ${esc(x.title)}</span></div>${x.detail ? `<div class="when">${esc(x.detail)}</div>` : ''}${x.command ? `<pre class="stepcmd">${esc(x.command)}</pre>` : ''}<div class="row-head" style="margin:4px 0 0">${tsBtn(x)}${x.command ? `<button type="button" class="btn btn-quiet btn-sm" data-action="copy-text" data-text="${esc(x.command)}"><i data-lucide="copy"></i>Copy</button>` : ''}</div></div></label>`));
+    tu.steps.forEach((x, i) => html.push(`<label class="check ${checks[x.id] ? 'done' : ''}${state.justChecked === x.id ? ' just' : ''}"><input type="checkbox" data-action="check" data-id="${esc(x.id)}" ${checks[x.id] ? 'checked' : ''} /><div class="step-body"><div class="do"><span>${i + 1}. ${esc(x.title)}</span></div>${x.detail ? `<div class="when">${esc(x.detail)}</div>` : ''}${x.command ? `<pre class="stepcmd">${esc(x.command)}</pre>` : ''}<div class="row-head" style="margin:4px 0 0">${tsBtn(x)}${x.command ? `<button type="button" class="btn btn-quiet btn-sm" data-action="copy-text" data-text="${esc(x.command)}"><i data-lucide="copy"></i>Copy</button>` : ''}<button type="button" class="btn btn-quiet btn-sm" data-action="go-deeper" data-kind="step" data-text="${esc(x.title)}"><i data-lucide="telescope"></i>Go deeper</button></div></div></label>`));
     html.push('</div>');
   }
   if (v.playbook.length) {
@@ -3052,6 +3074,200 @@ async function runQueue() {
   if (firstDone && !state.current) openVideo(firstDone);
 }
 
+/* ============================== Agents ============================== */
+// A small tool-using loop on Gemini function calling. A tool that would change something only stages a proposal; the person approves it.
+const AGENT_RESULT_CAP = 7000;
+async function runAgent({ system, history = [], goal, tools, maxSteps = 8, onStep = () => {}, signal }) {
+  const decls = tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }));
+  const contents = [...history, { role: 'user', parts: [{ text: goal }] }];
+  let calls = 0;
+  for (let step = 0; step <= maxSteps; step++) {
+    if (signal?.aborted) throw new Error('Stopped.');
+    const last = step === maxSteps; // no more tool turns: ask for the answer from what has been found
+    const data = await geminiRaw({ systemInstruction: { parts: [{ text: system }] }, contents, tools: [{ functionDeclarations: decls }], toolConfig: { functionCallingConfig: { mode: last ? 'NONE' : 'AUTO' } }, generationConfig: { temperature: 0.3 } });
+    calls++;
+    const cand = data.candidates?.[0];
+    if (!cand?.content) throw new Error(data.promptFeedback?.blockReason ? `Gemini declined the request (${data.promptFeedback.blockReason}).` : 'Gemini returned no answer.');
+    const parts = arr(cand.content.parts), fcs = parts.filter((p) => p.functionCall);
+    if (!fcs.length || last) {
+      const text = parts.filter((p) => typeof p.text === 'string' && !p.thought).map((p) => p.text).join('').trim();
+      return { text: text || "I couldn't put an answer together.", calls, steps: step };
+    }
+    contents.push({ role: 'model', parts });
+    const responses = [];
+    for (const p of fcs.slice(0, 4)) {
+      if (signal?.aborted) throw new Error('Stopped.');
+      const t = tools.find((x) => x.name === p.functionCall.name), args = p.functionCall.args || {};
+      const ev = { name: p.functionCall.name, label: t?.label ? t.label(args) : p.functionCall.name, status: 'running' };
+      onStep(ev);
+      let out;
+      try { if (!t) throw new Error('Unknown tool.'); out = await t.run(args); ev.status = 'done'; } catch (e) { out = { error: e.message }; ev.status = 'failed'; }
+      onStep(ev);
+      let json = JSON.stringify(out ?? {}); if (json.length > AGENT_RESULT_CAP) json = json.slice(0, AGENT_RESULT_CAP) + '…(cut)';
+      responses.push({ functionResponse: { name: p.functionCall.name, response: { result: json } } });
+    }
+    for (const p of fcs.slice(4)) responses.push({ functionResponse: { name: p.functionCall.name, response: { result: 'Skipped: too many calls at once.' } } });
+    contents.push({ role: 'user', parts: responses });
+  }
+}
+
+const tokensOf = (s) => String(s || '').toLowerCase().match(/[a-z0-9][a-z0-9+#.-]{1,}/g)?.filter((w) => !STOP.has(w)) || [];
+const itemText = (v) => [v.title, v.topic, v.summary, v.coreThesis, ...v.insights.map((i) => `${i.title} ${i.body}`), ...v.playbook.map((p) => p.do), ...v.code.map((c) => `${c.label} ${c.snippet}`), ...arr(v.glossary).map((g) => `${g.term} ${g.definition}`), ...arr(v.mentions).map((m) => `${m.name} ${m.why}`)].join('\n');
+function searchLibrary(query, limit = 6) {
+  const q = tokensOf(query); if (!q.length) return [];
+  return state.library.filter((v) => !v.sample).map((v) => {
+    const text = itemText(v).toLowerCase(), title = v.title.toLowerCase();
+    let score = 0; for (const w of q) { if (title.includes(w)) score += 3; if (text.includes(w)) score += 1; }
+    return { v, score, text };
+  }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, limit).map(({ v }) => {
+    const hit = [...v.insights.map((i) => `${i.title}: ${i.body}`), v.summary].find((s) => q.some((w) => s.toLowerCase().includes(w)));
+    return { id: v.id, title: v.title, topic: v.topic, kind: kindOf(v), type: v.contentType, match: str(hit, 220) };
+  });
+}
+function readItem(id, transcriptQuery) {
+  const v = state.library.find((x) => x.id === id); if (!v) throw new Error('No item with that id. Use search_library or list_library first.');
+  const out = {
+    id: v.id, title: v.title, topic: v.topic, kind: kindOf(v), type: v.contentType, published: v.sourceDate || undefined, summary: v.summary, thesis: v.coreThesis,
+    insights: v.insights.map((i) => ({ title: i.title, body: i.body, at: i.timestamp || undefined })),
+    playbook: v.playbook.map((p) => p.do), code: v.code.slice(0, 8).map((c) => ({ label: c.label, snippet: c.snippet.slice(0, 500) })),
+    tutorial: arr(v.tutorial?.steps).length ? { time: v.tutorial.timeNeeded, requirements: v.tutorial.requirements.map((r) => r.item), steps: v.tutorial.steps.map((s) => s.title) } : undefined,
+    mentions: arr(v.mentions).map((m) => `${m.name} (${m.kind}) ${m.why}`), glossary: arr(v.glossary).map((g) => `${g.term}: ${g.definition}`),
+    claimChecks: v.claimChecks.map((c) => `${c.status}: ${c.claim}`), versionChecks: v.versionChecks.map((c) => `${c.status}: ${c.tool}${c.version ? ' ' + c.version : ''} ${c.claim}`),
+    flashcards: v.flashcards.length, myNotes: (state.notes[v.id] || []).map((n) => n.text),
+  };
+  if (transcriptQuery) { const q = tokensOf(transcriptQuery); out.transcriptMatches = v.transcript.filter((t) => q.some((w) => t.text.toLowerCase().includes(w))).slice(0, 8).map((t) => `${t.timestamp ? `[${t.timestamp}] ` : ''}${t.text.slice(0, 300)}`); }
+  return out;
+}
+async function agentWebSearch(query, ctx) {
+  if (ctx.searches >= 6) throw new Error('Search limit reached for this run. Answer from what you have.');
+  ctx.searches++;
+  const r = await gemini({ contents: [{ role: 'user', parts: [{ text: `Search the web and answer briefly and factually, with versions, dates and numbers where they matter. Name the sources you relied on. Question: ${query}` }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0.1 } });
+  const sources = arr(r.grounding?.groundingChunks).map((c) => ({ title: str(c.web?.title, 120) || hostOf(c.web?.uri), url: safeUrl(c.web?.uri) })).filter((s) => s.url).slice(0, 6);
+  sources.forEach((s) => ctx.addSource(s));
+  return { answer: r.text.slice(0, 3500), sources };
+}
+const webSearchTool = (ctx) => ({ name: 'web_search', description: 'Search the web (Google) and get a short factual answer with sources. Use specific queries with names and versions.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING', description: 'What to look up' } }, required: ['query'] }, label: (a) => `Searched the web: ${str(a.query, 80)}`, run: (a) => agentWebSearch(str(a.query, 300), ctx) });
+const readPageTool = (ctx) => ({ name: 'read_page', description: 'Fetch and read a web page by its address. Use for documentation or articles found in search.', parameters: { type: 'OBJECT', properties: { url: { type: 'STRING' } }, required: ['url'] }, label: (a) => `Read page: ${hostOf(safeUrl(a.url) || '') || str(a.url, 60)}`, run: async (a) => {
+  const link = safeUrl(a.url); if (!link) throw new Error('That is not a valid web address.');
+  if (ctx.pages >= 4) throw new Error('Page limit reached for this run.'); ctx.pages++;
+  const p = await fetchPage(link); ctx.addSource({ title: p.title || hostOf(p.url), url: p.url });
+  return { title: p.title, text: str(p.text, 5000) };
+} });
+const AGENT_PROFILES = {
+  library: {
+    title: 'Ask your library', maxSteps: 8, placeholder: 'e.g. What have I saved about Airflow retries?', note: 'Searches and reads your saved items. Anything it wants to add, you approve first.',
+    system: () => `You are the assistant inside annotated, a study app. The user's library holds analyses of videos, podcasts, articles and documents they saved. Use the tools to answer from the library; do not guess. Name items by title. If the library does not cover it, say so plainly and offer to look it up elsewhere. To create flashcards, call propose_flashcards (the user approves them afterwards). Today is ${todayKey()}. Be concise.`,
+    tools: (ctx) => [
+      { name: 'list_library', description: 'List every item in the library (id, title, collection, kind).', parameters: { type: 'OBJECT', properties: {} }, label: () => 'Listed the library', run: async () => state.library.filter((v) => !v.sample).slice(0, 80).map((v) => ({ id: v.id, title: v.title, topic: v.topic, kind: kindOf(v), type: v.contentType })) },
+      { name: 'search_library', description: 'Search the library by keywords. Returns the best matching items with a matching snippet.', parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' } }, required: ['query'] }, label: (a) => `Searched the library: ${str(a.query, 60)}`, run: async (a) => ({ results: searchLibrary(str(a.query, 200)) }) },
+      { name: 'read_item', description: 'Read one item: summary, insights, playbook, code, steps, mentions, glossary, checks and the user\'s own notes. Optionally pull transcript lines matching some words.', parameters: { type: 'OBJECT', properties: { id: { type: 'STRING' }, transcript_query: { type: 'STRING', description: 'Optional words to find in the transcript' } }, required: ['id'] }, label: (a) => `Read: ${state.library.find((v) => v.id === a.id)?.title.slice(0, 50) || a.id}`, run: async (a) => readItem(str(a.id, 80), a.transcript_query ? str(a.transcript_query, 120) : '') },
+      { name: 'propose_flashcards', description: 'Propose flashcards for one item. They are shown to the user, who decides which to add. Max 10 per call.', parameters: { type: 'OBJECT', properties: { id: { type: 'STRING' }, cards: { type: 'ARRAY', items: { type: 'OBJECT', properties: { q: { type: 'STRING' }, a: { type: 'STRING' } }, required: ['q', 'a'] } } }, required: ['id', 'cards'] }, label: (a) => `Drafted ${arr(a.cards).length} flashcards`, run: async (a) => {
+        const v = state.library.find((x) => x.id === a.id); if (!v) throw new Error('No item with that id.');
+        const have = new Set(v.flashcards.map((c) => normText(c.q)));
+        const cards = arr(a.cards).slice(0, 10).map((c) => ({ q: str(c.q, 300), a: str(c.a, 400) })).filter((c) => c.q && c.a && !have.has(normText(c.q)));
+        if (!cards.length) return { staged: 0, note: 'Nothing new: those cards already exist or were empty.' };
+        ctx.proposals.push({ type: 'cards', id: v.id, title: v.title, cards }); return { staged: cards.length };
+      } },
+      { name: 'check_versions', description: 'Run the tools-and-syntax version check on an item and return the results. Costs a few Gemini calls, so only when asked or clearly useful.', parameters: { type: 'OBJECT', properties: { id: { type: 'STRING' } }, required: ['id'] }, label: (a) => `Checked versions: ${state.library.find((v) => v.id === a.id)?.title.slice(0, 40) || a.id}`, run: async (a) => {
+        const v = state.library.find((x) => x.id === a.id); if (!v) throw new Error('No item with that id.');
+        if (ctx.versionRuns >= 2) throw new Error('Version check limit reached for this run.'); ctx.versionRuns++;
+        const checks = await checkVersions(v); return checks.map((c) => ({ tool: c.tool, status: c.status, latest: c.latest, note: c.note }));
+      } },
+    ],
+  },
+  deeper: {
+    title: 'Go deeper', maxSteps: 8, placeholder: 'Ask a follow-up…', note: 'Searches the web and reads pages. Only what it finds is used, and the sources are listed.',
+    system: (ctx) => `You are a careful research assistant inside annotated, a study app. Research the user's question with web_search${state.readerUrl ? ' and read_page' : ''}. Search several times with specific queries (names, versions, dates) before answering; cross-check anything important. Answer in markdown, about 150-250 words: what it is, what the evidence says, and what to do next, with versions and dates. Use only what the tools returned; if sources are thin or disagree, say so. Today is ${todayKey()}.${ctx.context ? `\n\nContext from the user's library:\n${ctx.context}` : ''}`,
+    tools: (ctx) => [webSearchTool(ctx), ...(state.readerUrl ? [readPageTool(ctx)] : [])],
+  },
+  intake: {
+    title: 'Find sources', maxSteps: 10, placeholder: 'e.g. I want to learn dbt as an Airflow user', note: 'Finds videos and articles for a topic. You choose which ones to add; nothing is analyzed until you press Analyze.',
+    system: () => `You help the user find good learning sources inside annotated, a study app. Given a topic or goal, use web_search to find 4-6 strong, current sources (a mix of video and article, beginner to practical, recent where it matters). Call check_library first or after to skip anything the user already has. Then call propose_sources once with your picks. Never invent a URL: only propose addresses you saw in search results or are certain exist, and use full YouTube watch links (https://www.youtube.com/watch?v=...). Unreachable or fake links are rejected and you must replace them. Today is ${todayKey()}. After proposing, reply in two or three sentences on why you picked them.`,
+    tools: (ctx) => [webSearchTool(ctx),
+      { name: 'check_library', description: 'Check whether the library or the saved list already has items matching these titles or addresses.', parameters: { type: 'OBJECT', properties: { queries: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['queries'] }, label: () => 'Checked what you already have', run: async (a) => ({ matches: arr(a.queries).slice(0, 8).map((q) => ({ query: str(q, 120), have: [...searchLibrary(str(q, 120), 2).map((r) => r.title), ...state.queue.filter((x) => (x.title + ' ' + (x.url || x.id)).toLowerCase().includes(String(q).toLowerCase().slice(0, 40))).map((x) => `${x.title} (saved to analyze)`)] })) }) },
+      { name: 'propose_sources', description: 'Propose sources for the user to add. Each needs a real, reachable address. Call once with all picks (max 8).', parameters: { type: 'OBJECT', properties: { items: { type: 'ARRAY', items: { type: 'OBJECT', properties: { title: { type: 'STRING' }, url: { type: 'STRING' }, why: { type: 'STRING', description: 'One sentence on why it is worth the time' }, kind: { type: 'STRING', description: 'video or article' } }, required: ['title', 'url', 'why'] } } }, required: ['items'] }, label: (a) => `Checked ${arr(a.items).length} sources`, run: async (a) => {
+        const ok = [], bad = [];
+        await Promise.all(arr(a.items).slice(0, 8).map(async (it) => {
+          const link = safeUrl(it.url), yt = link && /youtu/i.test(link) ? extractYoutubeId(link) : null;
+          if (!link) { bad.push({ url: str(it.url, 100), problem: 'Not a valid web address.' }); return; }
+          if (state.library.some((v) => v.url === link || (yt && v.id === yt)) || (yt && state.queue.some((q) => q.id === yt))) { bad.push({ url: link, problem: 'The user already has this.' }); return; }
+          if (yt) { const m = await fetchMeta(yt); if (!m.title) { bad.push({ url: link, problem: 'Could not find this video. Do not guess ids.' }); return; } ok.push({ kind: 'video', id: yt, url: `https://www.youtube.com/watch?v=${yt}`, title: str(m.title, 200), channel: str(m.author_name, 100), why: str(it.why, 300), verified: true }); return; }
+          if (state.readerUrl) { try { const p = await fetchPage(link); ok.push({ kind: 'article', url: p.url || link, title: str(p.title || it.title, 200), channel: hostOf(p.url || link), why: str(it.why, 300), verified: true }); } catch (e) { bad.push({ url: link, problem: `Could not read it (${e.message}).` }); } return; }
+          ok.push({ kind: 'article', url: link, title: str(it.title, 200), channel: hostOf(link), why: str(it.why, 300), verified: false });
+        }));
+        if (ok.length) ctx.proposals.push({ type: 'sources', items: ok });
+        return { accepted: ok.length, rejected: bad };
+      } },
+    ],
+  },
+};
+let agentSes = null; // { profile, ctx, history, msgs, busy, abort }
+function openAgent(profile, seed = null, context = '') {
+  if (!state.apiKey) { toast('Add a Gemini key in settings first.'); return; }
+  const p = AGENT_PROFILES[profile];
+  agentSes = { profile, history: [], msgs: [], busy: false, abort: null, context };
+  $('agent-title').textContent = seed?.title || p.title; $('agent-note').textContent = p.note; $('agent-input').placeholder = p.placeholder; $('agent-input').value = '';
+  renderAgent(); if (!$('dlg-agent').open) $('dlg-agent').showModal();
+  if (seed) sendAgent(seed.goal); else $('agent-input').focus();
+}
+function agentCtx() {
+  const sources = new Map();
+  return { proposals: [], searches: 0, pages: 0, versionRuns: 0, context: agentSes.context, addSource: (s) => { if (s.url && !sources.has(s.url)) sources.set(s.url, s); }, sources };
+}
+async function sendAgent(text) {
+  const ses = agentSes; text = String(text || '').trim();
+  if (!ses || ses.busy || !text) return;
+  const p = AGENT_PROFILES[ses.profile], ctx = agentCtx(), trace = [];
+  ses.msgs.push({ role: 'user', text }); const bot = { role: 'bot', pending: true, trace, text: '', proposals: [], sources: [] }; ses.msgs.push(bot);
+  ses.busy = true; ses.abort = new AbortController(); $('agent-input').value = ''; renderAgent();
+  try {
+    const r = await runAgent({ system: p.system(ctx), history: ses.history, goal: text, tools: p.tools(ctx), maxSteps: p.maxSteps, signal: ses.abort.signal, onStep: (ev) => { if (!trace.includes(ev)) trace.push(ev); if (agentSes === ses) renderAgent(); } });
+    bot.text = r.text; bot.calls = r.calls;
+    ses.history.push({ role: 'user', parts: [{ text }] }, { role: 'model', parts: [{ text: r.text }] });
+  } catch (e) { bot.error = e.message === 'Stopped.' ? 'Stopped.' : e.message; }
+  bot.pending = false; bot.proposals = ctx.proposals.map((x) => ({ ...x, done: false })); bot.sources = [...ctx.sources.values()].slice(0, 12);
+  ses.busy = false; ses.abort = null; if (agentSes === ses) renderAgent();
+}
+function renderAgent() {
+  const ses = agentSes; if (!ses) return;
+  $('agent-chat').innerHTML = ses.msgs.map((m, mi) => {
+    if (m.role === 'user') return `<div class="msg user">${esc(m.text)}</div>`;
+    const tr = m.trace.length ? `<details class="trace" ${m.pending ? 'open' : ''}><summary>${m.pending ? 'Working…' : `Used ${m.trace.length} ${m.trace.length === 1 ? 'tool' : 'tools'}`}</summary>${m.trace.map((e) => `<div class="tr ${e.status}">${e.status === 'running' ? '<span class="spin"></span>' : e.status === 'failed' ? '✕' : '✓'} ${esc(e.label)}</div>`).join('')}</details>` : '';
+    const wait = m.pending && !m.text ? `<div class="status"><span class="spin"></span>${m.trace.length ? 'Thinking…' : 'Starting…'}</div>` : '';
+    const body = m.error ? `<p class="small">${esc(m.error)}</p>` : m.text ? renderMarkdown(m.text) : '';
+    const props = arr(m.proposals).map((pr, pi) => agentProposalHtml(pr, mi, pi)).join('');
+    const src = arr(m.sources).length ? `<div class="sources"><span class="origin web">Looked at</span>${m.sources.map((s) => `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title || hostOf(s.url))}</a>`).join('')}</div>` : '';
+    const actions = !m.pending && m.text ? `<div class="msg-meta" style="margin:8px 0 0"><button class="btn btn-quiet btn-sm" data-action="agent-copy" data-m="${mi}"><i data-lucide="copy"></i>Copy</button></div>` : '';
+    return `<div class="msg bot md">${tr}${wait}${body}${props}${src}${actions}</div>`;
+  }).join('') || '<p class="sec-note">Ask something to get started.</p>';
+  $('agent-send').disabled = ses.busy; $('agent-stop').hidden = !ses.busy; $('agent-input').disabled = ses.busy;
+  const chat = $('agent-chat'); chat.scrollTop = chat.scrollHeight; icons();
+}
+function agentProposalHtml(pr, mi, pi) {
+  if (pr.done) return `<div class="prop done"><span class="origin video">${pr.type === 'cards' ? 'Cards added' : 'Added to your list'}</span> ${esc(pr.summary || '')}</div>`;
+  if (pr.type === 'cards') return `<div class="prop"><div class="prop-h"><b>${pr.cards.length} ${pr.cards.length === 1 ? 'flashcard' : 'flashcards'}</b> for ${esc(pr.title)}</div>${pr.cards.map((c, i) => `<label class="pick"><input type="checkbox" class="agent-pick" data-i="${i}" checked /><span><b>${esc(c.q)}</b><br>${esc(c.a)}</span></label>`).join('')}<div class="prop-f"><button class="btn btn-primary btn-sm" data-action="agent-apply" data-m="${mi}" data-p="${pi}">Add selected</button></div></div>`;
+  return `<div class="prop"><div class="prop-h"><b>${pr.items.length} ${pr.items.length === 1 ? 'source' : 'sources'}</b> to add to your list</div>${pr.items.map((it, i) => `<label class="pick"><input type="checkbox" class="agent-pick" data-i="${i}" ${it.kind === 'article' && !state.readerUrl ? 'disabled' : 'checked'} /><span><b>${esc(it.title)}</b> <span class="origin ${it.kind === 'video' ? 'video' : 'web'}">${it.kind === 'video' ? 'Video' : 'Article'}</span>${it.verified ? '' : ' <span class="origin unv">not checked</span>'}<br>${esc(it.why)}<br><a href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">${esc(hostOf(it.url))}</a>${it.kind === 'article' && !state.readerUrl ? '<br><small>Needs the page reader in Settings to be analyzed.</small>' : ''}</span></label>`).join('')}<div class="prop-f"><button class="btn btn-primary btn-sm" data-action="agent-apply" data-m="${mi}" data-p="${pi}">Add selected to my list</button></div></div>`;
+}
+function applyAgentProposal(mi, pi, root) {
+  const pr = agentSes?.msgs[mi]?.proposals?.[pi]; if (!pr || pr.done) return;
+  const picked = new Set([...root.querySelectorAll('.agent-pick:checked')].map((x) => Number(x.dataset.i)));
+  if (!picked.size) { toast('Nothing selected.'); return; }
+  if (pr.type === 'cards') {
+    const v = state.library.find((x) => x.id === pr.id); if (!v) { toast('That item is gone.'); return; }
+    const have = new Set(v.flashcards.map((c) => normText(c.q))); let n = 0;
+    pr.cards.forEach((c, i) => { if (picked.has(i) && !have.has(normText(c.q))) { v.flashcards.push({ kind: 'fact', q: c.q, a: c.a, timestamp: '', seconds: null }); n++; } });
+    persist('library'); updateDueBadge(); if (state.current?.id === v.id) { updateTabCounts(); } 
+    pr.summary = `${n} added to "${v.title}". They show up in Today's review.`;
+  } else {
+    const add = pr.items.filter((it, i) => picked.has(i)).map((it) => it.kind === 'video'
+      ? { id: it.id, title: it.title, channel: it.channel, description: '', lengthSeconds: null, isShort: false, transcript: '' }
+      : { id: 's-' + hash(urlKey(it.url)), kind: 'web', url: it.url, title: it.title, channel: it.channel, description: '', lengthSeconds: null, isShort: false, transcript: '' });
+    queueAdd(add); pr.summary = `${add.length} saved to analyze.`;
+    toast(`${add.length} added. Open "Saved to analyze" and press Analyze when you're ready.`, 6000);
+  }
+  pr.done = true; renderAgent();
+}
+
 /* ============================== Combine into one note ============================== */
 function combineLocal(sel) {
   const seen = new Set(), uniq = (k) => { const n = normText(k); if (seen.has(n)) return false; seen.add(n); return true; };
@@ -3277,6 +3493,14 @@ document.addEventListener('click', (e) => {
       persist('library'); updateDueBadge(); updateTabCounts();
       toast(n ? `Added ${n} flashcards. They start showing in Today's review.` : 'Those terms are already flashcards.'); break;
     }
+    case 'agent-open': openAgent(el.dataset.profile); break;
+    case 'agent-close': agentSes?.abort?.abort(); el.closest('dialog').close(); break;
+    case 'agent-stop': agentSes?.abort?.abort(); break;
+    case 'agent-copy': navigator.clipboard?.writeText(agentSes?.msgs[Number(el.dataset.m)]?.text || ''); toast('Copied.'); break;
+    case 'agent-apply': applyAgentProposal(Number(el.dataset.m), Number(el.dataset.p), el.closest('.prop')); break;
+    case 'go-deeper': { const v = state.current; const kind = el.dataset.kind, text = el.dataset.text;
+      const goal = kind === 'claim' ? `Check this claim from "${v.title}" and find the best current evidence for and against it: ${text}` : kind === 'step' ? `I'm following this step from "${v.title}": ${text}. Is this still the right way to do it today? Find current documentation, common pitfalls and any newer approach.` : `Tell me what I should know about "${text}", mentioned in "${v.title}". Is it worth my time, what is its current state, and what are the alternatives?`;
+      openAgent('deeper', { title: 'Go deeper', goal }, `Item: ${v.title} (${v.topic}). ${str(v.summary, 400)}`); break; }
     case 'reading-list': openReadingList(); break;
     case 'check-versions': if (state.current) checkOneVersion(state.current); break;
     case 'check-all-versions': checkAllVersions(); break;
@@ -3339,6 +3563,7 @@ $('lib-search').addEventListener('input', renderLibrary);
 $('t-search').addEventListener('input', (e) => renderTranscript(e.target.value));
 $('v-topic').addEventListener('change', (e) => { state.current.topic = e.target.value.trim(); state.current.topicByUser = !!state.current.topic; persist('library'); renderLibrary(); });
 $('lib-group').addEventListener('change', (e) => { state.libGroup = e.target.value; ls.set('td_lib_group', state.libGroup); renderLibrary(); });
+$('agent-form').addEventListener('submit', (e) => { e.preventDefault(); sendAgent($('agent-input').value); });
 $('ask-form').addEventListener('submit', (e) => { e.preventDefault(); const q = $('ask-input').value; $('ask-input').value = ''; ask(q); });
 $('analyze-form').addEventListener('submit', (e) => { e.preventDefault(); submitAnalyze(); });
 $('a-file').addEventListener('change', (e) => {
