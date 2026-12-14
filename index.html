@@ -251,6 +251,7 @@ details.how summary { cursor: pointer; }
 
 /* Chat */
 .chat { display: flex; flex-direction: column; gap: 14px; margin-bottom: 16px; }
+.navitem.err { color: var(--warn); }
 .agent-chat { display: flex; flex-direction: column; gap: 12px; margin: 12px 0; max-height: 52vh; overflow-y: auto; }
 .trace { font-size: 13px; color: var(--muted); margin-bottom: 8px; } .trace summary { cursor: pointer; } .trace .tr { padding: 2px 0 2px 4px; } .trace .tr.failed { color: var(--warn); }
 .prop { border: 1px solid var(--rule); border-radius: var(--r-md); padding: 10px 12px; margin-top: 10px; background: var(--paper); } .prop-h { margin-bottom: 6px; } .prop-f { margin-top: 8px; } .prop.done { color: var(--muted); font-size: 14px; }
@@ -475,6 +476,8 @@ dialog[open]::backdrop { animation: fadeIn 0.2s ease-out; }
       <button class="navitem" id="nav-today" data-action="show-today"><i data-lucide="calendar-check"></i>Today's review<span class="count zero" id="due-count">0</span></button>
       <button class="navitem" data-action="agent-open" data-profile="library"><i data-lucide="sparkles"></i>Ask your library</button>
       <button class="navitem" data-action="agent-open" data-profile="intake"><i data-lucide="compass"></i>Find sources</button>
+      <button class="navitem" id="nav-inbox" data-action="inbox-open" hidden><i data-lucide="lightbulb"></i>Suggestions<span class="count" id="inbox-count">0</span></button>
+      <button class="navitem" id="nav-sync" data-action="open-settings" hidden><i data-lucide="refresh-cw"></i><span>Sync on</span></button>
       <button class="navitem" id="nav-reading" data-action="reading-list" hidden><i data-lucide="bookmark"></i>Reading list<span class="count" id="reading-count">0</span></button>
       <button class="navitem" id="nav-queue" data-action="open-queue" hidden><i data-lucide="inbox"></i>Saved to analyze<span class="count" id="queue-count">0</span></button>
     </div>
@@ -714,6 +717,20 @@ dialog[open]::backdrop { animation: fadeIn 0.2s ease-out; }
       <label class="f">Page reader access token <small>Only if you set ACCESS_TOKEN on the Worker. Stored only in this browser.</small>
         <input class="input" id="s-reader-token" type="password" autocomplete="off" />
       </label>
+      <fieldset class="f" style="border:1px solid var(--rule);border-radius:var(--r-md);padding:12px;display:grid;gap:10px">
+        <legend>Same library on every device</legend>
+        <small id="sync-health">Uses the Worker address above, with a D1 database named DB (see worker/README.md). Your Gemini key is never synced.</small>
+        <label class="f">Sync key <small>Paste the same key on each device. Anyone with it can read your library, so keep it private.</small>
+          <input class="input" id="s-sync-key" type="password" autocomplete="off" placeholder="Make a key, or paste the one from another device" />
+        </label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-sm" data-action="sync-newkey">Make a new key</button><button type="button" class="btn btn-sm" data-action="sync-copy">Copy key</button><button type="button" class="btn btn-sm" data-action="sync-now">Sync now</button><button type="button" class="btn btn-quiet btn-danger btn-sm" data-action="sync-forget">Delete the copy on the server</button></div>
+        <div class="status" id="sync-status" role="status"></div>
+        <label class="f" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="s-curator-on" /> Look for new sources for me once a day</label>
+        <label class="f">Topics, one per line (up to 3) <small>Optional note after a dash, like "dbt - for Airflow users". Needs a GEMINI_API_KEY secret on the Worker. Finds go to Suggestions; nothing is analyzed without you.</small>
+          <textarea class="input" id="s-curator-topics" rows="3" placeholder="dbt - for Airflow users"></textarea>
+        </label>
+        <div><button type="button" class="btn btn-sm" data-action="curator-run">Look now</button></div>
+      </fieldset>
       <div class="status" id="s-status" role="status"></div>
       <div class="dlg-foot">
         <button type="button" class="btn btn-quiet btn-danger" data-action="clear-key">Remove key</button>
@@ -762,6 +779,12 @@ dialog[open]::backdrop { animation: fadeIn 0.2s ease-out; }
       <button class="btn" id="agent-stop" type="button" data-action="agent-stop" hidden>Stop</button>
     </form>
   </div>
+</dialog>
+
+<!-- Suggestions -->
+<dialog id="dlg-inbox">
+  <div class="dlg-head"><h2>Suggestions</h2><button type="button" class="btn btn-quiet btn-sm" data-action="close-dialog" aria-label="Close"><i data-lucide="x"></i></button></div>
+  <div class="dlg-body"><p class="sec-note" style="margin:0">New sources the daily curator found for your topics. Nothing is analyzed until you add it and press Analyze. <span id="inbox-ran"></span></p><div id="inbox-body"></div></div>
 </dialog>
 
 <!-- Saved queue -->
@@ -906,11 +929,13 @@ const DB = {
 };
 const saveTimers = {};
 function persist(key, delay = 0) {
+  if (typeof syncTouch === 'function') syncTouch(key);
   clearTimeout(saveTimers[key]);
   saveTimers[key] = setTimeout(async () => {
     const value = key === 'library' ? state.library : state[key];
     const ok = await DB.set(key, value);
     if (!ok) toast("Couldn't save. Browser storage may be full: export or delete a few videos.", 6000);
+
   }, delay);
 }
 
@@ -922,7 +947,7 @@ const state = {
   compareMode: false, compareSel: new Set(), insightFilter: 'all', linkFilter: 'all',
   playerTime: null, session: null, busy: false, queue: [], pendingKnown: null, combinedMd: '',
   voice: 'browser', voiceName: 'Kore', handsFree: null, recap: null, spokenAsk: false,
-  retainOff: {}, newPerDay: 10, libGroup: 'collection', collapsed: {},
+  retainOff: {}, curator: null, inbox: null, newPerDay: 10, libGroup: 'collection', collapsed: {},
 };
 const DEFAULT_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-pro-preview', 'gemini-4-argon'];
 const CONTENT_TYPES = ['Tutorial', 'Talk', 'Podcast', 'Interview', 'Explainer', 'Review', 'News', 'Short tip', 'Article', 'Documentation', 'Paper', 'Notes', 'Other'];
@@ -3268,6 +3293,199 @@ function applyAgentProposal(mi, pi, root) {
   pr.done = true; renderAgent();
 }
 
+/* ============================== Sync and suggestions ============================== */
+// The library, notes, ticks, stars, flashcard progress, chats, saved list and a few settings sync through the Worker (D1), one small record each.
+// The newest edit to a record wins. Changes are found by comparing each record with the copy last synced (syncmeta), so no other code has to change.
+// Not synced: the Gemini key, the page reader token, kept audio, and device preferences.
+const SYNC_MAPS = ['notes', 'checks', 'stars', 'chats', 'quiz', 'srs', 'reviewLog', 'retainOff'];
+const SYNC_GROUP = { library: ['lib:', 'libindex'], queue: ['queue'], settings: ['settings'], curator: ['curator'], inbox: ['inbox'] };
+const sync = { key: '', meta: {}, cursor: 0, busy: false, timer: null, touched: new Set(), touchTime: {}, applying: false, status: '', error: '', last: 0, health: null, again: false };
+const syncOn = () => !!(sync.key && state.readerUrl);
+const sig = (s) => hash(s) + ':' + s.length;
+function syncTouch(group) { if (sync.applying) return; sync.touched.add(group); sync.touchTime[group] = Date.now(); scheduleSync(); }
+const syncGroupOf = (k) => (k.startsWith('lib:') || k === 'libindex' ? 'library' : k.startsWith('m:') ? k.split(':')[1] : k);
+function scheduleSync(ms = 6000) { if (!syncOn()) return; clearTimeout(sync.timer); sync.timer = setTimeout(() => syncNow(), ms); }
+function syncHeaders(json) { return { 'x-annotated-sync': sync.key, ...(json ? { 'content-type': 'application/json' } : {}) }; }
+async function syncFetch(path, opt = {}) {
+  let res;
+  try { res = await fetch(`${state.readerUrl.replace(/\/+$/, '')}${path}`, { ...opt, headers: syncHeaders(!!opt.body) }); }
+  catch { throw new Error("Couldn't reach your Worker."); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `The Worker returned an error (${res.status}).`);
+  return data;
+}
+function settingsRecord() { return { model: state.model, newPerDay: state.newPerDay, voice: state.voice, voiceName: state.voiceName }; }
+// Everything that should sync right now, as { key: json string }, limited to the groups that changed (or all of them).
+function syncCollect(groups) {
+  const out = {}, all = !groups;
+  const want = (g) => all || groups.has(g);
+  if (want('library')) {
+    const real = state.library.filter((v) => !v.sample);
+    real.forEach((v) => { out['lib:' + v.id] = JSON.stringify(v); });
+    out.libindex = JSON.stringify(real.slice(-300).map((v) => ({ id: v.id, title: v.title, url: v.url || '', topic: v.topic })));
+  }
+  for (const m of SYNC_MAPS) if (want(m)) for (const [k, val] of Object.entries(state[m] || {})) out[`m:${m}:${k}`] = JSON.stringify(val);
+  if (want('queue')) out.queue = JSON.stringify(state.queue.map((q) => ({ ...q, status: q.status === 'working' ? 'pending' : q.status })));
+  if (want('settings')) out.settings = JSON.stringify(settingsRecord());
+  if (want('curator') && state.curator) out.curator = JSON.stringify(state.curator);
+  if (want('inbox') && state.inbox) out.inbox = JSON.stringify(state.inbox);
+  return out;
+}
+// Which meta keys belong to the groups being collected (so a missing key means "deleted" only inside those groups).
+function inGroups(k, groups) {
+  if (!groups) return true;
+  if (k.startsWith('lib:') || k === 'libindex') return groups.has('library');
+  if (k.startsWith('m:')) return groups.has(k.split(':')[1]);
+  return groups.has(k);
+}
+function syncDetect(groups) {
+  const now = Date.now(), cur = syncCollect(groups), when = (k) => Math.min(now, sync.touchTime[syncGroupOf(k)] || now); // an edit counts from when it was made, not from when it was synced
+  for (const [k, v] of Object.entries(cur)) {
+    const h = sig(v), m = sync.meta[k];
+    if (!m || m.h !== h || m.del) sync.meta[k] = { h, at: when(k), dirty: true, v };
+    else if (m.dirty && m.v === undefined) m.v = v;
+  }
+  for (const k of Object.keys(sync.meta)) if (!(k in cur) && inGroups(k, groups) && !sync.meta[k].del) sync.meta[k] = { h: '', at: when(k), dirty: true, del: true };
+  for (const g of groups || Object.keys(sync.touchTime)) delete sync.touchTime[g];
+}
+function syncApply(recs) {
+  sync.applying = true; const changed = new Set(), touchedKeys = new Set();
+  try {
+    for (const r of recs) {
+      const m = sync.meta[r.k];
+      if (m && r.at <= m.at) { if (r.at === m.at && !m.dirty) m.upd = r.upd; continue; }
+      let val = null;
+      if (!r.del) { try { val = JSON.parse(r.v); } catch { continue; } }
+      if (r.k.startsWith('lib:')) {
+        const id = r.k.slice(4), i = state.library.findIndex((v) => v.id === id);
+        if (r.del) { if (i >= 0) state.library.splice(i, 1); } else { const nv = normalizeVideo(val); if (i >= 0) state.library[i] = nv; else state.library.push(nv); }
+        changed.add(id); touchedKeys.add('library');
+      } else if (r.k.startsWith('m:')) {
+        const [, name, ...rest] = r.k.split(':'), key = rest.join(':');
+        if (!SYNC_MAPS.includes(name)) continue;
+        if (r.del) delete state[name][key]; else state[name][key] = val;
+        touchedKeys.add(name);
+      } else if (r.k === 'queue') { state.queue = arr(val).map((q) => ({ ...q, status: q.status === 'working' ? 'pending' : q.status })); touchedKeys.add('queue'); }
+      else if (r.k === 'settings' && val) {
+        if (val.model) { state.model = val.model; ls.set('td_model', state.model); }
+        if (val.newPerDay) { state.newPerDay = val.newPerDay; ls.set('td_new_per_day', String(val.newPerDay)); }
+        if (val.voice) { state.voice = val.voice; ls.set('td_voice', val.voice); }
+        if (val.voiceName) { state.voiceName = val.voiceName; ls.set('td_voice_name', val.voiceName); }
+      } else if (r.k === 'curator') { state.curator = val; touchedKeys.add('curator'); }
+      else if (r.k === 'inbox') { state.inbox = val; touchedKeys.add('inbox'); }
+      else if (r.k === 'libindex') { /* only the server reads this */ }
+      else continue;
+      sync.meta[r.k] = r.del ? { h: '', at: r.at, del: true, upd: r.upd } : { h: sig(r.v), at: r.at, upd: r.upd };
+    }
+  } finally { sync.applying = false; }
+  touchedKeys.forEach((k) => persist(k));
+  if (touchedKeys.size) syncRefreshUI(changed, touchedKeys);
+  return touchedKeys.size;
+}
+function syncRefreshUI(changed, keys) {
+  try {
+    if (keys.has('library')) renderLibrary();
+    updateDueBadge(); updateQueueNav(); updateReadingNav(); updateInboxNav();
+    if (state.view === 'video' && state.current) {
+      const fresh = state.library.find((v) => v.id === state.current.id);
+      if (!fresh) { const next = state.library[0]; if (next) openVideo(next.id); else { state.current = null; setView('empty'); } }
+      else if (changed.has(fresh.id) && state.current !== fresh) { state.current = fresh; renderVideo(); }
+      else if (SYNC_MAPS.some((m) => keys.has(m))) renderVideo();
+    } else if (!state.current && state.library.length && state.view === 'empty') openVideo(state.library[0].id);
+  } catch {}
+}
+async function syncNow(full = false) {
+  if (!syncOn()) return;
+  if (sync.busy) { sync.again = true; return; }
+  sync.busy = true; sync.error = ''; renderSyncStatus('Syncing…');
+  try {
+    const groups = full ? null : new Set(sync.touched);
+    sync.touched.clear();
+    const first = !Object.keys(sync.meta).length;
+    if (!first) syncDetect(groups);
+    // Pull everything newer than the last sync, then apply what is newer than our copy.
+    let since = sync.cursor, applied = 0;
+    for (let g = 0; g < 300; g++) {
+      const d = await syncFetch(`/sync/pull?since=${since}`);
+      applied += syncApply(d.records);
+      const top = d.records.reduce((a, r) => Math.max(a, r.upd), 0);
+      if (top > sync.cursor) sync.cursor = top;
+      if (!d.more || top <= since) break;
+      since = top;
+    }
+    if (first) syncDetect(null);
+    // Push what is still ours.
+    const dirty = Object.entries(sync.meta).filter(([, m]) => m.dirty);
+    let batch = [], size = 0, pushed = 0;
+    const flush = async () => {
+      if (!batch.length) return;
+      const d = await syncFetch('/sync/push', { method: 'POST', body: JSON.stringify({ records: batch.map(([k, m]) => ({ k, at: m.at, del: !!m.del, v: m.del ? '' : m.v })) }) });
+      for (const [k, m] of batch) { if (d.accepted.includes(k)) { m.dirty = false; delete m.v; pushed++; } }
+      if (d.stale?.length) sync.cursor = 0;
+      batch = []; size = 0;
+    };
+    for (const e of dirty) {
+      const n = (e[1].v || '').length;
+      if (batch.length && (batch.length >= 80 || size + n > 3000000)) await flush();
+      batch.push(e); size += n;
+    }
+    await flush();
+    sync.last = Date.now();
+    await DB.set('syncmeta', { cursor: sync.cursor, meta: Object.fromEntries(Object.entries(sync.meta).map(([k, m]) => [k, m.dirty ? m : { h: m.h, at: m.at, del: m.del, upd: m.upd }])) });
+    renderSyncStatus(applied || pushed ? `Synced just now (${pushed} sent, ${applied} received)` : 'Up to date');
+  } catch (e) { sync.error = e.message; renderSyncStatus('', e.message); }
+  sync.busy = false;
+  if (sync.again) { sync.again = false; scheduleSync(1500); }
+}
+function renderSyncStatus(msg, err) {
+  const on = syncOn();
+  const nav = $('nav-sync'); if (nav) { nav.hidden = !on; nav.querySelector('span').textContent = err ? 'Sync problem' : sync.busy ? 'Syncing…' : sync.last ? `Synced ${new Date(sync.last).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Sync on'; nav.classList.toggle('err', !!err); nav.title = err || ''; }
+  const el = $('sync-status'); if (el) { el.className = 'status' + (err ? ' err' : ''); el.textContent = err || msg || ''; }
+}
+async function syncStart() {
+  sync.key = ls.get('td_sync_key', '');
+  const saved = await DB.get('syncmeta', null);
+  if (saved) { sync.cursor = saved.cursor || 0; sync.meta = saved.meta || {}; }
+  renderSyncStatus();
+  if (syncOn()) syncNow(!saved);
+}
+function newSyncKey() { const b = new Uint8Array(24); crypto.getRandomValues(b); return [...b].map((x) => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join(''); }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && syncOn()) scheduleSync(800); });
+window.addEventListener('online', () => scheduleSync(1500));
+setInterval(() => { if (document.visibilityState === 'visible' && syncOn() && !sync.busy) syncNow(); }, 90000);
+
+// Suggestions from the daily curator (written by the Worker into the `inbox` record).
+const inboxItems = () => arr(state.inbox?.items);
+function updateInboxNav() { const n = inboxItems().length, el = $('nav-inbox'); if (el) { el.hidden = n === 0; $('inbox-count').textContent = n; } }
+function openInbox() { renderInbox(); if (!$('dlg-inbox').open) $('dlg-inbox').showModal(); }
+function renderInbox() {
+  const items = inboxItems();
+  $('inbox-body').innerHTML = items.length ? items.map((it) => `<div class="qrow"><div style="flex:1;min-width:0"><div class="qt"><a class="lt" href="${esc(safeUrl(it.url))}" target="_blank" rel="noopener noreferrer">${esc(it.title)}</a> <span class="origin ${it.kind === 'video' ? 'video' : 'web'}">${it.kind === 'video' ? 'Video' : 'Article'}</span></div><div class="qs">${esc(it.why)}${it.topic ? ` · ${esc(it.topic)}` : ''}</div></div>
+      <button class="btn btn-sm" data-action="inbox-add" data-id="${esc(it.id)}">Add to my list</button><button class="lib-del" style="opacity:1" data-action="inbox-dismiss" data-id="${esc(it.id)}" aria-label="Dismiss"><i data-lucide="x"></i></button></div>`).join('')
+    : '<p class="sec-note">Nothing new. The curator looks once a day, for the topics you set in Settings.</p>';
+  $('inbox-ran').textContent = state.inbox?.ranAt ? `Last looked ${new Date(state.inbox.ranAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.` : '';
+  icons();
+}
+function inboxTake(id, add) {
+  const inbox = state.inbox || { items: [], seen: [] }, it = inbox.items.find((x) => x.id === id); if (!it) return;
+  if (add) queueAdd([it.kind === 'video' ? { id: extractYoutubeId(it.url), title: it.title, channel: it.channel, description: '', lengthSeconds: null, isShort: false, transcript: '' } : { id: 's-' + hash(urlKey(it.url)), kind: 'web', url: it.url, title: it.title, channel: it.channel, description: '', lengthSeconds: null, isShort: false, transcript: '' }]);
+  state.inbox = { ...inbox, items: inbox.items.filter((x) => x.id !== id), seen: [...new Set([...(inbox.seen || []), it.url])].slice(-400) };
+  persist('inbox'); syncTouch('inbox'); updateInboxNav(); renderInbox();
+  if (add) toast('Saved to analyze. Press Analyze there when you want it.', 4000);
+}
+function curatorFromForm() {
+  const topics = $('s-curator-topics').value.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 3).map((l) => { const [name, ...n] = l.split(/\s+[-–—]\s+/); return { name: name.trim().slice(0, 120), note: n.join(' - ').trim().slice(0, 300) }; });
+  return { enabled: $('s-curator-on').checked && topics.length > 0, topics, model: state.model };
+}
+async function loadSyncHealth() {
+  const el = $('sync-health'); if (!el) return;
+  if (!state.readerUrl) { el.textContent = 'Add your Worker address above first.'; return; }
+  try {
+    const r = await fetch(`${state.readerUrl.replace(/\/+$/, '')}/health`); const h = await r.json(); sync.health = h;
+    el.textContent = h.sync ? (h.curator ? 'This Worker can sync and run the daily curator.' : 'This Worker can sync. The curator needs a GEMINI_API_KEY secret on it.') : 'This Worker has no database yet. Add a D1 database named DB (worker/README.md).';
+  } catch { el.textContent = "Couldn't reach the Worker."; }
+}
+
 /* ============================== Combine into one note ============================== */
 function combineLocal(sel) {
   const seen = new Set(), uniq = (k) => { const n = normText(k); if (seen.has(n)) return false; seen.add(n); return true; };
@@ -3361,6 +3579,8 @@ function openSettings() {
   $('s-voice').value = state.voice; $('s-new-per-day').value = state.newPerDay;
   $('s-reader').value = state.readerUrl; $('s-reader-token').value = state.readerToken;
   $('s-voice-name').innerHTML = VOICES.map((n) => `<option ${n === state.voiceName ? 'selected' : ''}>${n}</option>`).join('');
+  $('s-sync-key').value = sync.key; $('s-curator-on').checked = !!state.curator?.enabled; $('s-curator-topics').value = arr(state.curator?.topics).map((t) => t.note ? `${t.name} - ${t.note}` : t.name).join('\n');
+  renderSyncStatus(); loadSyncHealth();
   $('dlg-settings').showModal();
 }
 function deleteVideo(id) {
@@ -3501,6 +3721,23 @@ document.addEventListener('click', (e) => {
     case 'go-deeper': { const v = state.current; const kind = el.dataset.kind, text = el.dataset.text;
       const goal = kind === 'claim' ? `Check this claim from "${v.title}" and find the best current evidence for and against it: ${text}` : kind === 'step' ? `I'm following this step from "${v.title}": ${text}. Is this still the right way to do it today? Find current documentation, common pitfalls and any newer approach.` : `Tell me what I should know about "${text}", mentioned in "${v.title}". Is it worth my time, what is its current state, and what are the alternatives?`;
       openAgent('deeper', { title: 'Go deeper', goal }, `Item: ${v.title} (${v.topic}). ${str(v.summary, 400)}`); break; }
+    case 'inbox-open': openInbox(); break;
+    case 'inbox-add': inboxTake(el.dataset.id, true); break;
+    case 'inbox-dismiss': inboxTake(el.dataset.id, false); break;
+    case 'sync-newkey': $('s-sync-key').value = newSyncKey(); $('sync-status').className = 'status'; $('sync-status').textContent = 'New key made. Press Save, then paste the same key on your other devices.'; break;
+    case 'sync-copy': copyText($('s-sync-key').value, 'Sync key copied.'); break;
+    case 'sync-now': {
+      const k = $('s-sync-key').value.trim(), u = $('s-reader').value.trim();
+      if (k.length < 24) { $('sync-status').className = 'status err'; $('sync-status').textContent = 'Make a key first (at least 24 characters).'; break; }
+      if (!u) { $('sync-status').className = 'status err'; $('sync-status').textContent = 'Add your Worker address above first.'; break; }
+      sync.key = k; ls.set('td_sync_key', k); state.readerUrl = safeUrl(u).replace(/\/+$/, ''); ls.set('td_reader_url', state.readerUrl); updateReaderUI(); syncNow(true); break; }
+    case 'sync-forget': {
+      if (!syncOn() || !confirm('Delete your library copy from the Worker? Your devices keep their own copies, and syncing again would upload them.')) break;
+      syncFetch('/sync/forget', { method: 'POST', body: '{}' }).then(() => { sync.meta = {}; sync.cursor = 0; DB.del('syncmeta'); toast('Deleted from the server.'); }).catch((e) => toast(e.message)); break; }
+    case 'curator-run': {
+      if (!syncOn()) { $('sync-status').className = 'status err'; $('sync-status').textContent = 'Turn sync on first.'; break; }
+      state.curator = curatorFromForm(); persist('curator'); $('sync-status').className = 'status'; $('sync-status').textContent = 'Looking…';
+      syncNow().then(() => syncFetch('/curator/run', { method: 'POST', body: '{}' })).then((r) => syncNow().then(() => { renderSyncStatus(r.added ? `Found ${r.added} new. See Suggestions.` : 'Nothing new found.'); })).catch((e) => renderSyncStatus('', e.message)); break; }
     case 'reading-list': openReadingList(); break;
     case 'check-versions': if (state.current) checkOneVersion(state.current); break;
     case 'check-all-versions': checkAllVersions(); break;
@@ -3580,6 +3817,9 @@ $('settings-form').addEventListener('submit', (e) => {
   state.readerUrl = (readerIn ? safeUrl(readerIn) || '' : '').replace(/\/+$/, ''); state.readerToken = $('s-reader-token').value.trim();
   ls.set('td_reader_url', state.readerUrl); ls.set('td_reader_token', state.readerToken); updateReaderUI();
   state.newPerDay = Math.min(50, Math.max(1, Number($('s-new-per-day').value) || 10)); ls.set('td_new_per_day', String(state.newPerDay)); updateDueBadge(); state.recap = null; if (state.current) renderRecapBar();
+  sync.key = $('s-sync-key').value.trim(); ls.set('td_sync_key', sync.key); renderSyncStatus();
+  const cur = curatorFromForm(); if (JSON.stringify(cur) !== JSON.stringify(state.curator || { enabled: false, topics: [], model: state.model }) && (cur.topics.length || state.curator)) { state.curator = cur; persist('curator'); }
+  syncTouch('settings'); if (syncOn()) scheduleSync(500);
   updateKeyIndicator(); $('dlg-settings').close(); toast('Settings saved');
   if (pendingAutoRun && state.apiKey) { pendingAutoRun = false; openAnalyze($('a-url').value, null, state.pendingKnown); submitAnalyze(); }
   else if (state.pendingAudio && state.apiKey && $('dlg-analyze').open) submitAnalyze();
@@ -3646,6 +3886,7 @@ async function init() {
   );
   Object.assign(state, { notes, checks, stars, srs, chats, quiz, reviewLog, retainOff: retainOff || {} });
   state.queue = arr(queue).map((q) => ({ ...q, status: q.status === 'working' ? 'pending' : q.status }));
+  [state.curator, state.inbox] = await Promise.all([DB.get('curator', null), DB.get('inbox', null)]);
   state.library = arr(library).map(normalizeVideo);
   if (!seeded) {
     const legacy = await migrateLegacy();
@@ -3656,7 +3897,7 @@ async function init() {
 
   updateDueBadge(); icons();
 
-  updateQueueNav(); updateReadingNav();
+  updateQueueNav(); updateReadingNav(); updateInboxNav(); syncStart();
   // Older hand-off from the extension or landing page: ?url=… or ?v=…
   const params = new URLSearchParams(location.search);
   const incoming = params.get('url') || params.get('v');
