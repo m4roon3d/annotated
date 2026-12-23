@@ -18,6 +18,8 @@ Combine: select videos in the library, then **Combine** writes one Markdown chea
 - `extension/`: MV3 extension. Set `APP_BASE` in `content.js` and `popup.js`.
 
 ## Layout and shortcuts
+- **Home** is the landing screen (`state.view === 'home'`, `renderHome()`): greeting with the cards ready today, a Today card (Start review, Hands-free), Continue (last opened item, `td_last`), an Ask box that opens the library agent, "New for you" (up to 3 curator suggestions with Add and Dismiss, or Find sources and Daily suggestions when the curator is off), collections as tiles, and shortcuts (Reading list, Saved to analyze, Export). In Home the library panel and player are hidden (`body.home-mode`).
+- **Main navigation:** Home, Library, Ask and Discover. On desktop a switcher in the top bar; on phones a bottom tab bar (`#tabbar`, with a dot on Discover when there are suggestions). Library opens the last item with the library panel (a drawer on phones); Ask and Discover open the library and Find sources agents. All four go through `data-action="go"` and `data-go`.
 - **Left:** the library (thumbnails, search, delete with Undo). Hide it with the button in its header or `[`. On phones it's a drawer that closes with its button, a tap outside, or Esc.
 - **Centre:** the reading column. The sticky top bar shows the video title once you scroll. Tabs show live counts: insights, playbook progress, cards due.
 - **Right:** player, notes and chapters. Hide it with `]`; clicking any timestamp brings it back. Under 1180px it moves into the column above the title.
