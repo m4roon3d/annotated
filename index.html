@@ -422,6 +422,72 @@ dialog[open]::backdrop { animation: fadeIn 0.2s ease-out; }
 
 #print-head { display: none; }
 
+/* Navigation: top switcher on desktop, bottom tabs on phone */
+.topbrand { display: none; align-items: center; gap: 9px; font-weight: 700; font-size: 16px; letter-spacing: -0.01em; margin: 0 14px 0 6px; white-space: nowrap; }
+.topbrand .brand-mark { width: 22px; height: 22px; }
+body.home-mode .topbrand { display: inline-flex; }
+.segnav { display: flex; gap: 2px; margin-left: 6px; }
+.segnav button { padding: 6px 13px; border-radius: 18px; font-size: 14px; font-weight: 500; color: var(--muted); }
+.segnav button:hover { color: var(--ink); background: var(--sunk); }
+.segnav button[aria-current="true"] { background: var(--ink); color: var(--paper); font-weight: 600; }
+.topsync { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); padding: 4px 8px; border-radius: 12px; white-space: nowrap; }
+.topsync:hover { background: var(--sunk); }
+.topsync .dot { width: 8px; height: 8px; border-radius: 4px; background: var(--ok); }
+.topsync.err .dot { background: var(--warn); } .topsync.busy .dot { background: var(--faint); }
+.home-only { display: none; } body.home-mode .home-only { display: inline-flex; }
+@media (min-width: 861px) {
+  body.home-mode { --rw: 0px; --sw: 0px; }
+  body.home-mode .rail { visibility: hidden; border: 0; }
+  body.home-mode #btn-rail, body.home-mode #btn-side { display: none; }
+  .topbar { padding: 0 20px; }
+}
+.tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: var(--surface); border-top: 1px solid var(--rule); padding: 6px 6px calc(8px + env(safe-area-inset-bottom)); }
+.tabbar button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 0; font-size: 11px; font-weight: 500; color: var(--muted); position: relative; min-height: 48px; }
+.tabbar button svg.lucide { width: 22px; height: 22px; }
+.tabbar button[aria-current="true"] { color: var(--ink); font-weight: 700; }
+.tabdot { position: absolute; top: 4px; left: calc(50% + 6px); width: 9px; height: 9px; border-radius: 5px; background: var(--hl); border: 2px solid var(--surface); }
+
+/* Home */
+.col.wide { max-width: 1120px; }
+.home-hello { font-size: 34px; line-height: 1.15; font-weight: 700; letter-spacing: -0.02em; margin: 6px 0 22px; text-wrap: balance; }
+.home-hello mark { background: linear-gradient(transparent 58%, var(--hl) 58%); color: inherit; padding: 0 2px; }
+.home-grid { display: grid; grid-template-columns: 1.15fr 1fr 1fr; gap: 16px; }
+.hcard { border: 1px solid var(--rule); background: var(--surface); border-radius: 16px; padding: 20px 22px; display: flex; flex-direction: column; gap: 8px; min-width: 0; text-align: left; }
+.dark .home-hello mark { background: linear-gradient(transparent 62%, color-mix(in srgb, var(--hl) 45%, transparent) 62%); }
+.hcard .eyebrow { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.hcard h3 { margin: 0; font-family: var(--read); font-size: 19px; line-height: 1.3; font-weight: 600; }
+.hcard .sub { font-size: 14px; color: var(--muted); }
+.hcard.hero { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.hcard.hero .eyebrow { color: var(--hl); }
+.hcard.hero h3 { font-size: 22px; }
+.hcard.hero .sub { color: color-mix(in srgb, var(--paper) 70%, transparent); }
+.hcard .spacer { flex: 1; min-height: 4px; }
+.hbtns { display: flex; gap: 10px; flex-wrap: wrap; }
+.btn-hl { background: var(--hl); color: var(--hl-ink); border-color: var(--hl); }
+.btn-hl:hover { filter: brightness(0.96); }
+.btn-ghost-dark { border-color: color-mix(in srgb, var(--paper) 35%, transparent); background: transparent; color: var(--paper); }
+a.hcard, button.hcard { cursor: pointer; } button.hcard:hover { border-color: var(--faint); }
+.home-ask { display: flex; gap: 8px; }
+.home-ask input { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 10px; background: var(--paper); }
+.home-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.home-chips button { background: var(--sunk); border-radius: 14px; padding: 5px 11px; font-size: 13px; text-align: left; }
+.home-chips button:hover { background: color-mix(in srgb, var(--sunk) 70%, var(--rule)); }
+.home-h { display: flex; align-items: center; gap: 10px 12px; margin: 30px 0 12px; flex-wrap: wrap; }
+.home-h h2 { margin: 0; font-family: var(--read); font-size: 21px; font-weight: 700; }
+.home-h .sec-note { margin: 0; flex: 1; }
+.home-new { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.hnew { border: 1px solid var(--rule); background: var(--surface); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.hnew .t { font-weight: 600; font-size: 15px; line-height: 1.35; } .hnew .t a { color: var(--ink); text-decoration: none; } .hnew .t a:hover { text-decoration: underline; }
+.hnew .w { font-size: 13px; color: var(--muted); line-height: 1.4; }
+.hnew .hbtns { margin-top: auto; padding-top: 10px; gap: 8px; align-items: center; }
+.home-cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.hcol { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 56px; padding: 0 16px; border-radius: 12px; background: var(--sunk); font-weight: 600; font-size: 15px; text-align: left; }
+.hcol span.n { font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+.hcol:hover { background: color-mix(in srgb, var(--sunk) 70%, var(--rule)); }
+.hcol.add { background: transparent; border: 1px dashed var(--faint); justify-content: center; color: var(--muted); }
+.home-links { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 22px; }
+.no-mic .hf-home { display: none; }
+
 @media (max-width: 1180px) {
   :root { --sw: 0px; }
   .side { display: none; }
@@ -439,7 +505,18 @@ dialog[open]::backdrop { animation: fadeIn 0.2s ease-out; }
   .main { overflow: visible; }
   .only-mobile { display: inline-flex !important; }
   .only-desktop { display: none !important; }
-  .col { padding: 18px 16px 60px; }
+  .col { padding: 18px 16px 96px; }
+  .topbar { padding: 0 8px; }
+  .topbrand { margin: 0 6px 0 4px; }
+  body.home-mode #btn-rail, body.home-mode #btn-side { display: none; }
+  .tabbar { display: flex !important; }
+  .toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
+  .home-hello { font-size: 27px; margin-bottom: 16px; }
+  .home-grid { grid-template-columns: 1fr; gap: 12px; }
+  .hcard { padding: 18px; }
+  .home-h { margin-top: 24px; }
+  .home-h .sec-note { flex-basis: 100%; order: 3; }
+  .home-new { grid-template-columns: 1fr; }
   .vh-title { font-size: 23px; }
   .thesis { font-size: 21px; }
   .cols2 { grid-template-columns: 1fr; }
@@ -453,7 +530,7 @@ dialog[open]::backdrop { animation: fadeIn 0.2s ease-out; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 @media print {
-  .rail, .side, .topbar, .tabs, .vh-actions, .no-print, dialog, .toast, #panel-retain, #panel-ask, #panel-transcript, #today-view { display: none !important; }
+  .rail, .side, .topbar, .tabbar, #home-view, .tabs, .vh-actions, .no-print, dialog, .toast, #panel-retain, #panel-ask, #panel-transcript, #today-view { display: none !important; }
   .app { display: block; height: auto; }
   .main { overflow: visible; }
   .panel[hidden] { display: block !important; }
@@ -513,12 +590,22 @@ dialog[open]::backdrop { animation: fadeIn 0.2s ease-out; }
   <main class="main" id="main">
     <div class="topbar" id="topbar">
       <button class="btn btn-quiet btn-icon" id="btn-rail" data-action="toggle-rail" aria-label="Show library" title="Library ( [ )"><i data-lucide="panel-left"></i></button>
+      <span class="topbrand" id="topbrand"><svg class="brand-mark" viewBox="0 0 100 100" aria-hidden="true"><path d="M6 58 L94 51 L96 84 L8 90 Z" style="fill: var(--hl)"></path><circle cx="44" cy="60" r="21" fill="none" stroke="currentColor" stroke-width="13"></circle><rect x="58" y="32" width="13" height="56" rx="3" fill="currentColor"></rect></svg>annotated</span>
+      <nav class="segnav only-desktop" id="segnav" aria-label="Main">
+        <button data-action="go" data-go="home">Home</button><button data-action="go" data-go="library">Library</button><button data-action="go" data-go="ask">Ask</button><button data-action="go" data-go="discover">Discover</button>
+      </nav>
       <span class="topbar-title" id="topbar-title"></span>
       <span style="flex:1"></span>
+      <button class="topsync" id="top-sync" data-action="open-settings" hidden><span class="dot"></span><span id="top-sync-label">Synced</span></button>
       <button class="btn btn-quiet btn-icon" data-action="open-palette" aria-label="Search and commands" title="Search and commands (Ctrl+K)"><i data-lucide="search"></i></button>
+      <button class="btn btn-quiet btn-icon only-desktop home-only" data-action="toggle-theme" aria-label="Toggle dark mode"><i data-lucide="moon"></i></button>
+      <button class="btn btn-quiet btn-icon only-desktop home-only" data-action="open-settings" aria-label="Settings" title="Settings"><i data-lucide="settings"></i></button>
       <button class="btn btn-quiet btn-icon" id="btn-side" data-action="toggle-side" aria-label="Hide player and notes" title="Player and notes ( ] )"><i data-lucide="panel-right"></i></button>
       <button class="btn btn-sm btn-primary only-mobile" data-action="open-analyze"><i data-lucide="plus"></i>Add</button>
     </div>
+
+    <!-- Home view -->
+    <div class="col wide" id="home-view" hidden></div>
 
     <!-- Today view -->
     <div class="col" id="today-view" hidden>
@@ -598,6 +685,13 @@ dialog[open]::backdrop { animation: fadeIn 0.2s ease-out; }
       <button class="btn btn-primary" data-action="open-analyze"><i data-lucide="plus"></i>Add a source</button>
     </div>
   </main>
+
+  <nav class="tabbar only-mobile" id="tabbar" aria-label="Main">
+    <button data-action="go" data-go="home"><i data-lucide="house"></i>Home</button>
+    <button data-action="go" data-go="library"><i data-lucide="library"></i>Library</button>
+    <button data-action="go" data-go="ask"><i data-lucide="sparkles"></i>Ask</button>
+    <button data-action="go" data-go="discover"><i data-lucide="compass"></i>Discover<span class="tabdot" id="tab-dot" hidden></span></button>
+  </nav>
 
   <aside class="side" id="side" aria-label="Player and notes">
     <div id="side-content">
@@ -1736,6 +1830,7 @@ function dueQueue(scopeVid = null) {
 function updateDueBadge() {
   const n = dueQueue().length, b = $('due-count');
   b.textContent = n; b.classList.toggle('zero', n === 0);
+  if (state.view === 'home') renderHome();
 }
 function startSession(scope) {
   state.session = { scope, queue: dueQueue(scope === 'all' ? null : scope).map((c) => c.key), revealed: false, practice: false };
@@ -2085,10 +2180,13 @@ function toggleDictation(btn, field, { single = false, onDone } = {}) {
 function setView(view) {
   stopHandsFree(); stopDictation(); stopSpeaking(); state.recap = null;
   state.view = view;
+  $('home-view').hidden = view !== 'home';
   $('today-view').hidden = view !== 'today';
   $('video-view').hidden = view !== 'video';
   $('empty-view').hidden = view !== 'empty';
   $('nav-today').setAttribute('aria-current', view === 'today');
+  document.body.classList.toggle('home-mode', view === 'home');
+  document.querySelectorAll('#segnav button[data-go], #tabbar button[data-go]').forEach((b) => b.setAttribute('aria-current', String(b.dataset.go === (view === 'home' ? 'home' : 'library'))));
   closeDrawer();
   $('main').scrollTop = 0; if (isPhone()) window.scrollTo(0, 0);
   $('topbar-title').textContent = view === 'video' && state.current ? state.current.title : view === 'today' ? "Today's review" : '';
@@ -2097,6 +2195,52 @@ function setView(view) {
 }
 function showToday() {
   setView('today'); startSession('all'); renderTodayStats(); renderReview('today-review'); renderLibrary();
+}
+/* ====== Home ====== */
+function showHome() { setView('home'); renderHome(); }
+function goLibrary() {
+  if (state.view === 'home') {
+    const last = ls.get('td_last');
+    if (state.library.length) openVideo(state.library.some((v) => v.id === last) ? last : state.library[0].id);
+    else { setView('empty'); renderLibrary(); }
+    if (isPhone()) toggleRail(true); else if (state.railOff) toggleRail(true);
+    return;
+  }
+  if (isPhone()) toggleRail(); else if (state.railOff) toggleRail(true);
+}
+function greetingWord() { const h = new Date().getHours(); return h < 5 ? 'Hello' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; }
+function renderHome() {
+  const box = $('home-view'); if (!box) return;
+  const typed = $('home-ask') ? $('home-ask').value : '', hadFocus = document.activeElement === $('home-ask');
+  const q = dueQueue(), dueN = q.filter((c) => c.rec).length, newN = q.length - dueN, n = q.length;
+  const mins = Math.max(1, Math.round(n * 0.4));
+  const log = state.reviewLog[todayKey()] || { reviewed: 0 };
+  const parts = [newN ? `${newN} new` : '', dueN ? `${dueN} to revisit` : ''].filter(Boolean).join(' and ');
+  const hello = n ? `${greetingWord()}. <mark>${n} ${n === 1 ? 'card is' : 'cards are'}</mark> ready.` : `${greetingWord()}. Nothing is due.`;
+  const today = n
+    ? `<div class="hcard hero"><div class="eyebrow">Today</div><h3>${parts}. About ${mins} min.</h3><div class="spacer"></div><div class="hbtns"><button class="btn btn-hl" data-action="show-today">Start review</button><button class="btn btn-ghost-dark hf-home" data-action="home-handsfree"><i data-lucide="headphones"></i>Hands-free</button></div></div>`
+    : `<div class="hcard hero"><div class="eyebrow">Today</div><h3>You're all caught up.</h3><div class="sub">${log.reviewed ? `${log.reviewed} reviewed today. ` : ''}Cards come back on their own schedule.</div><div class="spacer"></div><div class="hbtns"><button class="btn btn-hl" data-action="go" data-go="library">Open library</button></div></div>`;
+  const last = state.library.find((v) => v.id === ls.get('td_last')) || state.library[0];
+  const cont = last
+    ? `<button class="hcard" data-action="open-video" data-vid="${esc(last.id)}"><div class="eyebrow">Continue</div><h3>${esc(last.title)}</h3><div class="sub">${esc([last.isShort ? 'Short' : last.contentType, last.channel].filter(Boolean).join(' · '))}</div></button>`
+    : `<div class="hcard"><div class="eyebrow">Start here</div><h3>Add your first source</h3><div class="sub">A YouTube link, an article or a PDF.</div><div class="spacer"></div><div class="hbtns"><button class="btn btn-primary" data-action="open-analyze"><i data-lucide="plus"></i>Add a source</button></div></div>`;
+  const ask = `<div class="hcard"><div class="eyebrow">Ask your library</div><form class="home-ask" data-home-ask><label class="sr" for="home-ask">Ask your library</label><input id="home-ask" placeholder="What have I saved about…" autocomplete="off"><button class="btn btn-primary btn-icon" type="submit" aria-label="Ask"><i data-lucide="arrow-up"></i></button></form><div class="home-chips"><button data-action="home-ask" data-q="What should I revisit this week?">What should I revisit?</button><button data-action="home-ask" data-q="Which of my saved sources may be out of date?">What is out of date?</button></div></div>`;
+  const items = inboxItems();
+  const fresh = items.length
+    ? `<div class="home-h"><h2>New for you</h2><p class="sec-note">Found by the daily curator. Nothing is analyzed until you add it.</p>${items.length > 3 ? `<button class="btn btn-quiet btn-sm" data-action="inbox-open">See all ${items.length}</button>` : ''}</div><div class="home-new">${items.slice(0, 3).map((it) => `<div class="hnew"><span class="origin ${it.kind === 'video' ? 'video' : 'web'}" style="align-self:flex-start">${it.kind === 'video' ? 'Video' : 'Article'}</span><div class="t"><a href="${esc(safeUrl(it.url))}" target="_blank" rel="noopener noreferrer">${esc(it.title)}</a></div><div class="w">${esc(it.why || '')}</div><div class="hbtns"><button class="btn btn-primary btn-sm" data-action="inbox-add" data-id="${esc(it.id)}">Add</button><button class="btn btn-quiet btn-sm" data-action="inbox-dismiss" data-id="${esc(it.id)}">Dismiss</button></div></div>`).join('')}</div>`
+    : !state.curator?.enabled
+      ? `<div class="home-h"><h2>New for you</h2><p class="sec-note">Let annotated look for new sources every day, or search now.</p><button class="btn btn-sm" data-action="agent-open" data-profile="intake"><i data-lucide="compass"></i>Find sources</button><button class="btn btn-sm" data-action="open-settings">Daily suggestions</button></div>`
+      : '';
+  const names = collectionNames().slice(0, 7), counts = (nm) => state.library.filter((v) => v.topic === nm).length;
+  const cols = `<div class="home-h"><h2>Your collections</h2><span style="flex:1"></span></div><div class="home-cols">${names.map((nm) => `<button class="hcol" data-action="home-collection" data-name="${esc(nm)}"><span>${esc(nm)}</span><span class="n">${counts(nm)}</span></button>`).join('')}<button class="hcol add" data-action="open-analyze"><i data-lucide="plus"></i>Add a source</button></div>`;
+  const links = [
+    !$('nav-reading').hidden ? `<button class="btn btn-sm" data-action="reading-list"><i data-lucide="bookmark"></i>Reading list<span class="count">${esc($('reading-count').textContent)}</span></button>` : '',
+    !$('nav-queue').hidden ? `<button class="btn btn-sm" data-action="open-queue"><i data-lucide="inbox"></i>Saved to analyze<span class="count">${esc($('queue-count').textContent)}</span></button>` : '',
+    state.library.length ? `<button class="btn btn-sm" data-action="open-exportall"><i data-lucide="download"></i>Export library</button>` : '',
+  ].filter(Boolean).join('');
+  box.innerHTML = `<h1 class="home-hello">${hello}</h1><div class="home-grid">${today}${cont}${ask}</div>${fresh}${cols}${links ? `<div class="home-links">${links}</div>` : ''}`;
+  if (typed) { $('home-ask').value = typed; if (hadFocus) $('home-ask').focus(); }
+  icons();
 }
 function renderTodayStats() {
   const log = state.reviewLog[todayKey()] || { reviewed: 0 };
@@ -3441,6 +3585,7 @@ function renderSyncStatus(msg, err) {
   const on = syncOn();
   const nav = $('nav-sync'); if (nav) { nav.hidden = !on; nav.querySelector('span').textContent = err ? 'Sync problem' : sync.busy ? 'Syncing…' : sync.last ? `Synced ${new Date(sync.last).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Sync on'; nav.classList.toggle('err', !!err); nav.title = err || ''; }
   const el = $('sync-status'); if (el) { el.className = 'status' + (err ? ' err' : ''); el.textContent = err || msg || ''; }
+  const ts = $('top-sync'); if (ts) { ts.hidden = !on; ts.classList.toggle('err', !!err); ts.classList.toggle('busy', !!sync.busy && !err); $('top-sync-label').textContent = err ? 'Sync problem' : sync.busy ? 'Syncing…' : 'Synced'; ts.title = err || (sync.last ? `Synced ${new Date(sync.last).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''); }
 }
 async function syncStart() {
   sync.key = ls.get('td_sync_key', '');
@@ -3456,7 +3601,7 @@ setInterval(() => { if (document.visibilityState === 'visible' && syncOn() && !s
 
 // Suggestions from the daily curator (written by the Worker into the `inbox` record).
 const inboxItems = () => arr(state.inbox?.items);
-function updateInboxNav() { const n = inboxItems().length, el = $('nav-inbox'); if (el) { el.hidden = n === 0; $('inbox-count').textContent = n; } }
+function updateInboxNav() { const n = inboxItems().length, el = $('nav-inbox'); if (el) { el.hidden = n === 0; $('inbox-count').textContent = n; } const d = $('tab-dot'); if (d) d.hidden = n === 0; if (state.view === 'home') renderHome(); }
 function openInbox() { renderInbox(); if (!$('dlg-inbox').open) $('dlg-inbox').showModal(); }
 function renderInbox() {
   const items = inboxItems();
@@ -3470,7 +3615,7 @@ function inboxTake(id, add) {
   const inbox = state.inbox || { items: [], seen: [] }, it = inbox.items.find((x) => x.id === id); if (!it) return;
   if (add) queueAdd([it.kind === 'video' ? { id: extractYoutubeId(it.url), title: it.title, channel: it.channel, description: '', lengthSeconds: null, isShort: false, transcript: '' } : { id: 's-' + hash(urlKey(it.url)), kind: 'web', url: it.url, title: it.title, channel: it.channel, description: '', lengthSeconds: null, isShort: false, transcript: '' }]);
   state.inbox = { ...inbox, items: inbox.items.filter((x) => x.id !== id), seen: [...new Set([...(inbox.seen || []), it.url])].slice(-400) };
-  persist('inbox'); syncTouch('inbox'); updateInboxNav(); renderInbox();
+  persist('inbox'); syncTouch('inbox'); updateInboxNav(); renderInbox(); if (state.view === 'home') renderHome();
   if (add) toast('Saved to analyze. Press Analyze there when you want it.', 4000);
 }
 function curatorFromForm() {
@@ -3655,6 +3800,10 @@ document.addEventListener('click', (e) => {
     case 'open-analyze': $('rail').classList.remove('open'); openAnalyze(); break;
     case 'close-dialog': el.closest('dialog').close(); break;
     case 'show-today': showToday(); break;
+    case 'go': { const g = el.dataset.go; if (g === 'home') showHome(); else if (g === 'library') goLibrary(); else if (g === 'ask') openAgent('library'); else if (g === 'discover') openAgent('intake'); break; }
+    case 'home-handsfree': showToday(); stopHandsFree(); startHandsFree('today-review'); break;
+    case 'home-ask': { const t = el.dataset.q || ($('home-ask') && $('home-ask').value.trim()); if (t) openAgent('library', { title: AGENT_PROFILES.library.title, goal: t }); else openAgent('library'); break; }
+    case 'home-collection': { const first = state.library.find((x) => x.topic === el.dataset.name); if (first) { openVideo(first.id); if (!isPhone() && state.railOff) toggleRail(true); } break; }
     case 'open-video': openVideo(el.dataset.vid); break;
     case 'toggle-rail': toggleRail(); break;
     case 'close-rail': toggleRail(false); break;
@@ -3770,6 +3919,11 @@ document.addEventListener('change', (e) => {
     if (el.checked) state.compareSel.add(el.dataset.vid); else state.compareSel.delete(el.dataset.vid);
     renderLibrary();
   }
+});
+document.addEventListener('submit', (e) => {
+  if (!e.target.matches('[data-home-ask]')) return;
+  e.preventDefault(); const t = $('home-ask').value.trim();
+  openAgent('library', t ? { title: AGENT_PROFILES.library.title, goal: t } : null);
 });
 document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); return; }
@@ -3908,8 +4062,8 @@ async function init() {
   const handoff = readHandoff();
 
   const last = ls.get('td_last');
-  if (state.library.length) openVideo(state.library.some((v) => v.id === last) ? last : state.library[0].id);
-  else { setView('empty'); renderLibrary(); }
+  if (state.library.length && !last) ls.set('td_last', state.library[0].id);
+  showHome(); renderLibrary();
   placeSide();
   if (shared) handleShare(shared);
   else handleIncoming(handoff, extractYoutubeId(incoming));
