@@ -432,6 +432,7 @@ body.home-mode .topbrand { display: inline-flex; }
 .segnav button[aria-current="true"] { background: var(--ink); color: var(--paper); font-weight: 600; }
 .topsync { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); padding: 4px 8px; border-radius: 12px; white-space: nowrap; }
 .topsync:hover { background: var(--sunk); }
+.topsync #top-sync-label { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
 .topsync .dot { width: 8px; height: 8px; border-radius: 4px; background: var(--ok); }
 .topsync.err .dot { background: var(--warn); } .topsync.busy .dot { background: var(--faint); }
 .home-only { display: none; } body.home-mode .home-only { display: inline-flex; }
@@ -1317,26 +1318,29 @@ function snapToTranscript(items, transcript, textOf) {
 }
 
 /* ============================== Gemini ============================== */
+// A long analysis is one request that can last minutes; phone networks drop these. Try again a couple of times before giving up.
+async function geminiFetch(model, body) {
+  let last;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await new Promise((r) => setTimeout(r, attempt * 3000));
+    try {
+      return await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': state.apiKey }, body: JSON.stringify(body),
+      });
+    } catch (e) { last = e; }
+  }
+  throw new Error(`Couldn't reach Gemini${last && last.message ? ` (${last.message})` : ''}. Check your connection and press Analyze again.`);
+}
 async function geminiRaw(body, model = state.model) {
   if (!state.apiKey) throw new Error('Add a Gemini API key in settings first.');
-  let res;
-  try {
-    res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': state.apiKey }, body: JSON.stringify(body),
-    });
-  } catch { throw new Error("Couldn't reach Gemini. Check your connection."); }
+  const res = await geminiFetch(model, body);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) { const e = new Error(data?.error?.message ? `Gemini: ${data.error.message}` : `Gemini returned an error (${res.status}).`); e.status = res.status; throw e; }
   return data;
 }
 async function gemini(body, model = state.model) {
   if (!state.apiKey) throw new Error('Add a Gemini API key in settings first.');
-  let res;
-  try {
-    res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': state.apiKey }, body: JSON.stringify(body),
-    });
-  } catch { throw new Error("Couldn't reach Gemini. Check your connection."); }
+  const res = await geminiFetch(model, body);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data?.error?.message ? `Gemini: ${data.error.message}` : `Gemini returned an error (${res.status}).`);
   const cand = data.candidates?.[0];
@@ -3551,6 +3555,7 @@ async function syncNow(full = false) {
     // Pull everything newer than the last sync, then apply what is newer than our copy.
     let since = sync.cursor, applied = 0;
     for (let g = 0; g < 300; g++) {
+      renderSyncStatus(g ? `Syncing… received ${applied}` : 'Syncing… checking');
       const d = await syncFetch(`/sync/pull?since=${since}`);
       applied += syncApply(d.records);
       const top = d.records.reduce((a, r) => Math.max(a, r.upd), 0);
@@ -3587,7 +3592,7 @@ function renderSyncStatus(msg, err) {
   const on = syncOn();
   const nav = $('nav-sync'); if (nav) { nav.hidden = !on; nav.querySelector('span').textContent = err ? 'Sync problem' : sync.busy ? 'Syncing…' : sync.last ? `Synced ${new Date(sync.last).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Sync on'; nav.classList.toggle('err', !!err); nav.title = err || ''; }
   const el = $('sync-status'); if (el) { el.className = 'status' + (err ? ' err' : ''); el.textContent = err || msg || ''; }
-  const ts = $('top-sync'); if (ts) { ts.hidden = !on; ts.classList.toggle('err', !!err); ts.classList.toggle('busy', !!sync.busy && !err); $('top-sync-label').textContent = err ? 'Sync problem' : sync.busy ? 'Syncing…' : 'Synced'; ts.title = err || (sync.last ? `Synced ${new Date(sync.last).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''); }
+  const ts = $('top-sync'); if (ts) { ts.hidden = !on; ts.classList.toggle('err', !!err); ts.classList.toggle('busy', !!sync.busy && !err); $('top-sync-label').textContent = err ? 'Sync problem' : sync.busy ? (msg || 'Syncing…') : 'Synced'; ts.title = err || (sync.last ? `Synced ${new Date(sync.last).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''); }
 }
 async function syncStart() {
   sync.key = ls.get('td_sync_key', '');
