@@ -1438,18 +1438,35 @@ ${EXTRACT_SCHEMA}`;
   const body = { contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.2 } };
   // Long videos (podcasts, lectures) are read at low visual detail so they fit in Gemini's context.
   if (yt && !transcriptText && duration > 1200) body.generationConfig.mediaResolution = 'MEDIA_RESOLUTION_LOW';
-  let r;
+  let r, clippedTo = 0;
+  const tooLong = (e) => /token|too long|exceed|context|limit/i.test(e.message);
   try { r = await gemini(body); }
   catch (e) {
-    if (!yt || transcriptText || body.generationConfig.mediaResolution || !/token|too long|exceed|context|limit/i.test(e.message)) throw e;
-    body.generationConfig.mediaResolution = 'MEDIA_RESOLUTION_LOW'; // video turned out too long: retry at low detail
-    r = await gemini(body);
+    if (!yt || transcriptText || src.parts?.length || !tooLong(e)) throw e;
+    try {
+      if (body.generationConfig.mediaResolution) throw e;
+      body.generationConfig.mediaResolution = 'MEDIA_RESOLUTION_LOW'; // video turned out too long: retry at low detail
+      r = await gemini(body);
+    } catch (e2) {
+      // Still over Gemini's limit (about three hours of video): read the first part only, and say so.
+      if (!tooLong(e2)) throw e2;
+      const m = /input token count: (\d+)/i.exec(e2.message), limit = /\((\d+)\)/.exec(e2.message);
+      const used = m ? Number(m[1]) : 0, cap = limit ? Number(limit[1]) : 1048576;
+      const total = duration || (used ? Math.round(used / 98) : 0);
+      if (!used || !total) throw new Error('This video is longer than Gemini can watch in one go. Paste its transcript in "Add a source" to analyze it.');
+      clippedTo = Math.max(600, Math.floor(total * (cap / used) * 0.85 / 60) * 60);
+      parts[0] = { file_data: parts[0].file_data, video_metadata: { start_offset: '0s', end_offset: `${clippedTo}s` } };
+      r = await gemini(body);
+    }
   }
-  try { return parseJsonLoose(r.text); }
+  let out;
+  try { out = parseJsonLoose(r.text); }
   catch {
     r = await gemini(body); // one retry; models occasionally truncate or wrap JSON
-    return parseJsonLoose(r.text);
+    out = parseJsonLoose(r.text);
   }
+  if (clippedTo) out.__clippedTo = clippedTo;
+  return out;
 }
 
 // Pass 2: grounded web check. Free text (not JSON mode) so Gemini returns citation metadata.
@@ -1662,6 +1679,7 @@ async function analyzeSource(src, onStatus) {
 
   onStatus(!yt ? 'Reading the ' + SOURCE_KINDS[kind].noun + '…' : lines.length ? 'Reading the transcript…' : duration > 1200 ? 'Watching the video… long episodes can take a few minutes.' : 'Watching the video… this can take a minute.');
   const raw = await extractPass(cleanSrc, transcriptText);
+  if (raw.__clippedTo) { const h = Math.floor(raw.__clippedTo / 3600), mn = Math.floor((raw.__clippedTo % 3600) / 60); notesOnSource.push(`This video is longer than Gemini can watch in one go. Only the first ${h ? `${h} h ` : ''}${mn} min were analyzed. Paste the transcript in "Add a source" to cover all of it.`); delete raw.__clippedTo; }
   let v = normalizeVideo({ ...raw, ...extra, id: src.id, title: src.title, channel: src.channel, transcript: lines, links: [], analyzedAt: Date.now(), model: state.model, isShort, durationSeconds: duration });
   const aiLinks = normalizeVideo({ id: src.id, kind, links: raw.links }).links;
   v.links = mergeLinks(extractLinks(description, 'description'), aiLinks, extractLinks(lines.map((t) => t.text).join('\n'), 'spoken'));
