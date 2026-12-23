@@ -40,6 +40,9 @@ jobs:
           mkdir -p ~/.android && cp annotated-debug.keystore ~/.android/debug.keystore
           cd android && ./gradlew assembleDebug --no-daemon
           cp app/build/outputs/apk/debug/app-debug.apk ../annotated.apk
+          APKSIGNER=$(ls $ANDROID_HOME/build-tools/*/apksigner | tail -1)
+          $APKSIGNER verify --print-certs ../annotated.apk | grep -i "SHA-256\|Signer #1 certificate DN"
+          keytool -list -keystore ../annotated-debug.keystore -storepass android | grep -i "fingerprint"
       - uses: actions/upload-artifact@v4
         with:
           name: annotated-apk
