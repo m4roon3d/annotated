@@ -7,12 +7,12 @@ compatibility_date = "2025-01-01"
 ALLOWED_ORIGINS = "https://m4roon3d.github.io"
 # Optional secret: run `npx wrangler secret put ACCESS_TOKEN`, then paste the same token into annotated's settings.
 
-# Sync and the daily curator (optional). Create the database with `npx wrangler d1 create annotated`, then paste its id below and remove the leading #.
-# [[d1_databases]]
-# binding = "DB"
-# database_name = "annotated"
-# database_id = "PASTE-THE-ID-HERE"
+# Sync and the daily curator. The database was created in the Cloudflare dashboard; its id is below.
+[[d1_databases]]
+binding = "DB"
+database_name = "annotated"
+database_id = "296b9e84-3a06-4149-80f5-f3df44e44b5e"
 
 # The curator runs once a day at 03:00 UTC. It needs a secret: `npx wrangler secret put GEMINI_API_KEY`.
-# [triggers]
-# crons = ["0 3 * * *"]
+[triggers]
+crons = ["0 3 * * *"]
