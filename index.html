@@ -3451,10 +3451,11 @@ const syncGroupOf = (k) => (k.startsWith('lib:') || k === 'libindex' ? 'library'
 function scheduleSync(ms = 6000) { if (!syncOn()) return; clearTimeout(sync.timer); sync.timer = setTimeout(() => syncNow(), ms); }
 function syncHeaders(json) { return { 'x-annotated-sync': sync.key, ...(json ? { 'content-type': 'application/json' } : {}) }; }
 async function syncFetch(path, opt = {}) {
-  let res;
-  try { res = await fetch(`${state.readerUrl.replace(/\/+$/, '')}${path}`, { ...opt, headers: syncHeaders(!!opt.body) }); }
-  catch { throw new Error("Couldn't reach your Worker."); }
-  const data = await res.json().catch(() => ({}));
+  let res, data;
+  const ac = new AbortController(), timer = setTimeout(() => ac.abort(), 60000);
+  try { res = await fetch(`${state.readerUrl.replace(/\/+$/, '')}${path}`, { ...opt, headers: syncHeaders(!!opt.body), signal: ac.signal }); data = await res.json().catch(() => ({})); }
+  catch (e) { throw new Error(e.name === 'AbortError' ? 'The Worker took too long to answer. It will try again.' : "Couldn't reach your Worker."); }
+  finally { clearTimeout(timer); }
   if (!res.ok) throw new Error(data.error || `The Worker returned an error (${res.status}).`);
   return data;
 }
@@ -3565,6 +3566,7 @@ async function syncNow(full = false) {
       if (!batch.length) return;
       const d = await syncFetch('/sync/push', { method: 'POST', body: JSON.stringify({ records: batch.map(([k, m]) => ({ k, at: m.at, del: !!m.del, v: m.del ? '' : m.v })) }) });
       for (const [k, m] of batch) { if (d.accepted.includes(k)) { m.dirty = false; delete m.v; pushed++; } }
+      renderSyncStatus(`Syncing… sent ${pushed} of ${dirty.length}`);
       if (d.stale?.length) sync.cursor = 0;
       batch = []; size = 0;
     };
@@ -3577,7 +3579,7 @@ async function syncNow(full = false) {
     sync.last = Date.now();
     await DB.set('syncmeta', { cursor: sync.cursor, meta: Object.fromEntries(Object.entries(sync.meta).map(([k, m]) => [k, m.dirty ? m : { h: m.h, at: m.at, del: m.del, upd: m.upd }])) });
     renderSyncStatus(applied || pushed ? `Synced just now (${pushed} sent, ${applied} received)` : 'Up to date');
-  } catch (e) { sync.error = e.message; renderSyncStatus('', e.message); }
+  } catch (e) { sync.error = e.message; renderSyncStatus('', e.message); scheduleSync(30000); }
   sync.busy = false;
   if (sync.again) { sync.again = false; scheduleSync(1500); }
 }
