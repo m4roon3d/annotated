@@ -1,0 +1,12 @@
+{
+  "appId": "dev.m4roon3d.annotated",
+  "appName": "annotated",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https",
+    "hostname": "m4roon3d.github.io"
+  },
+  "android": {
+    "backgroundColor": "#1B2430"
+  }
+}
