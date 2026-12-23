@@ -58,6 +58,9 @@ public class MainActivity extends BridgeActivity {
 // 3. Version: every build gets a higher versionCode so a new APK installs over the old one.
 const run = Number(process.env.GITHUB_RUN_NUMBER || 1);
 edit(path.join(root, 'app', 'build.gradle'), (s) => s.replace(/versionCode \d+/, `versionCode ${run}`).replace(/versionName "[^"]*"/, `versionName "1.0.${run}"`));
+// Sign with the committed keystore explicitly, so every build has the same certificate and installs over the last one.
+const ks = path.join(__dirname, 'annotated-debug.keystore').replace(/\\/g, '/');
+edit(path.join(root, 'app', 'build.gradle'), (s) => s.replace(/\n(\s*)buildTypes \{/, `\n$1signingConfigs {\n$1    debug {\n$1        storeFile file('${ks}')\n$1        storePassword 'android'\n$1        keyAlias 'androiddebugkey'\n$1        keyPassword 'android'\n$1    }\n$1}\n$1buildTypes {`));
 edit(path.join(root, 'variables.gradle'), (s) => s.replace(/targetSdkVersion = \d+/, 'targetSdkVersion = 34'));
 
 // 4. Launcher icon from the maskable logo, on the ink background.
