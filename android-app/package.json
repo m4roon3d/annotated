@@ -1,0 +1,14 @@
+{
+  "name": "annotated-android",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Wraps the annotated web app in an Android shell (Capacitor). The android/ project is generated in CI.",
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/cli": "^7.0.0",
+    "@capacitor/core": "^7.0.0"
+  },
+  "devDependencies": {
+    "sharp": "^0.33.0"
+  }
+}
